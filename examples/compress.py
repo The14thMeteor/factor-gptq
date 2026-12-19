@@ -1,0 +1,104 @@
+"""Export a local causal LM with the patched LLM Compressor and your own text."""
+
+import argparse
+import os
+from itertools import islice
+from pathlib import Path
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("model", type=Path, help="local Transformers checkpoint")
+    p.add_argument(
+        "text", type=Path, help="UTF-8 file with one calibration example per line"
+    )
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument(
+        "--min-width", type=int, help="defaults to the model's intermediate_size"
+    )
+    p.add_argument("--rank", type=int, default=128)
+    p.add_argument("--dense", action="store_true", help="use dense GPTQ as a control")
+    args = p.parse_args()
+    if args.out.exists():
+        p.error("--out must be a new directory")
+    if args.rank <= 0 or (args.min_width is not None and args.min_width <= 0):
+        p.error("rank and minimum width must be positive")
+
+    os.environ.setdefault("USE_HUB_KERNELS", "NO")
+    import torch
+    from llmcompressor import oneshot
+    from llmcompressor.modifiers.gptq import GPTQModifier
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+
+    if not torch.cuda.is_available() or not torch.cuda.is_bf16_supported():
+        p.error("this export example requires a BF16-capable CUDA GPU")
+    if "hessian_rank" not in GPTQModifier.model_fields:
+        p.error(
+            "Install the patched LLM Compressor described in integrations/llmcompressor"
+        )
+    tokenizer = AutoTokenizer.from_pretrained(args.model, local_files_only=True)
+    with args.text.open(encoding="utf-8") as file:
+        lines = islice((s.strip() for s in file if s.strip()), 32)
+        samples = [
+            dict(
+                tokenizer(
+                    s,
+                    truncation=True,
+                    max_length=256,
+                    return_tensors="pt",
+                    return_token_type_ids=False,
+                )
+            )
+            for s in lines
+        ]
+    if not samples:
+        p.error("provide at least one nonempty line")
+    torch.manual_seed(20261127)
+    model = (
+        AutoModelForCausalLM.from_pretrained(
+            args.model,
+            local_files_only=True,
+            dtype=torch.bfloat16,
+            attn_implementation="sdpa",
+        )
+        .to("cuda")
+        .eval()
+    )
+    head = model.get_output_embeddings()
+    names = {module: name for name, module in model.named_modules()}
+    if head not in names:
+        p.error("expected a causal language model with an output head")
+    layers = [m for m in names if isinstance(m, torch.nn.Linear) and m is not head]
+    options = {}
+    if not args.dense:
+        width = args.min_width or getattr(model.config, "intermediate_size", None)
+        if not width:
+            p.error("this model requires --min-width")
+        count = sum(m.in_features >= max(width, 2 * args.rank + 2) for m in layers)
+        if not count:
+            p.error("no eligible layers, check --rank and --min-width")
+        print(f"Using rank {args.rank} on {count}/{len(layers)} linear layers")
+        options = dict(
+            hessian_rank=args.rank, hessian_min_width=width, hessian_seed=20261127
+        )
+    modifier = GPTQModifier(
+        targets="Linear", ignore=[names[head]], scheme="W4A16", **options
+    )
+    oneshot(
+        model=model,
+        processor=tokenizer,
+        recipe=modifier,
+        dataset=torch.utils.data.DataLoader(samples, batch_size=None),
+        pipeline="sequential",
+        num_calibration_samples=len(samples),
+        max_seq_length=256,
+        shuffle_calibration_samples=False,
+        sequential_targets_per_subgraph=1,
+        sequential_offload_device="cpu",
+        save_compressed=True,
+        output_dir=str(args.out),
+    )
+
+
+if __name__ == "__main__":
+    main()

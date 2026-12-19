@@ -1,0 +1,17 @@
+# Key versions used for the patched upstream checkout, Python 3.12.
+# Install the matching PyTorch build for the host first.
+torch==2.12.1
+transformers==5.27.1
+compressed-tensors==0.21.0
+numpy==2.5.3
+accelerate==1.15.0
+datasets==5.2.0
+auto-round==0.15.1
+huggingface-hub==2.8.0
+pyarrow==26.0.1
+safetensors==0.8.0
+triton-windows==3.7.1.post27 ; platform_system == "Windows"
+triton==3.7.1 ; platform_system == "Linux"
+pytest==9.2.0
+pytest-mock==3.17.0
+pytest-rerunfailures==16.7

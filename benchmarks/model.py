@@ -1,0 +1,131 @@
+"""Compare native dense GPTQ and Factor GPTQ on one pinned model."""
+
+import argparse
+import json
+import os
+import platform
+import statistics
+import subprocess
+import sys
+from pathlib import Path
+
+from inputs import DATA, MODELS, digest, prepare
+from metrics import compare
+
+HERE = Path(__file__).resolve().parent
+
+
+def run_worker(root, name, source, method, visit):
+    folder = root / method
+    cache = folder / "cache"
+    env = dict(
+        os.environ,
+        HF_HUB_OFFLINE="1",
+        USE_HUB_KERNELS="NO",
+        TOKENIZERS_PARALLELISM="false",
+        OMP_NUM_THREADS="4",
+        CUDA_CACHE_PATH=str(cache / "cuda"),
+        TRITON_CACHE_DIR=str(cache / "triton"),
+        TORCHINDUCTOR_CACHE_DIR=str(cache / "inductor"),
+        TORCH_EXTENSIONS_DIR=str(cache / "ext"),
+    )
+    log = folder / f"{visit}.log"
+    cmd = [
+        sys.executable,
+        str(HERE / "worker.py"),
+        name,
+        str(source),
+        str(root),
+        method,
+        visit,
+    ]
+    print(f"{name} {method} {visit}", flush=True)
+    with log.open("xb") as f:
+        result = subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT, env=env)
+    if result.returncode:
+        raise RuntimeError(f"Worker failed. See {log}")
+    return json.loads((folder / f"{visit}.json").read_bytes())
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("model", choices=MODELS)
+    parser.add_argument("--model-dir", type=Path, help="local pinned snapshot")
+    parser.add_argument("--corpus-dir", type=Path, help="parent of wikitext-2-raw-v1/")
+    parser.add_argument(
+        "--download", action="store_true", help="fetch pinned public inputs"
+    )
+    parser.add_argument(
+        "--out", required=True, type=Path, help="new directory for this experiment"
+    )
+    parser.add_argument(
+        "--warm-runs", type=int, default=0, help="per method after the first export"
+    )
+    parser.add_argument(
+        "--all-layers", action="store_true", help="add the all-layer ablation"
+    )
+    args = parser.parse_args()
+    if args.warm_runs < 0:
+        parser.error("--warm-runs must be nonnegative")
+    root = args.out.resolve()
+    source = (args.model_dir or root.parent / "inputs" / args.model).resolve()
+    corpus = (args.corpus_dir or root.parent / "inputs" / "corpus").resolve()
+    if root.exists():
+        parser.error("use a new output directory")
+    if not args.download and not (source.is_dir() and corpus.is_dir()):
+        parser.error("supply both local input directories or use --download")
+    inputs = prepare(args.model, source, corpus, args.download)
+    root.mkdir(parents=True)
+    (root / "inputs.json").write_text(json.dumps(inputs))
+    methods = ["dense", "wide"] + (["all"] if args.all_layers else [])
+    protocol = [
+        HERE / n
+        for n in ("worker.py", "model.py", "inputs.py", "metrics.py", "PROTOCOL.md")
+    ]
+    protocol += [DATA / "windows.json.gz", DATA / "models.json"]
+    record = dict(
+        model=args.model,
+        system=platform.system(),
+        python=platform.python_version(),
+        inputs=digest(root / "inputs.json"),
+        files={f.name: digest(f) for f in protocol},
+        methods=methods,
+        warm_runs=args.warm_runs,
+    )
+    (root / "protocol.json").write_text(json.dumps(record, indent=2))
+    conversions = {m: [] for m in methods}
+    for m in methods:
+        (root / m).mkdir()
+    for i in range(1 + args.warm_runs):
+        for m in methods if i % 2 == 0 else reversed(methods):
+            visit = f"warm-{i}" if i else "cold"
+            row = run_worker(root, args.model, source, m, visit)
+            if i and row["tensors"] != conversions[m][0]["tensors"]:
+                raise RuntimeError(f"{m} tensor hashes changed between visits")
+            conversions[m].append(row)
+            print(
+                f"  {row['phases']['quantize']['seconds']:.3f} s, "
+                f"{row['factored']}/{row['packed']} factored, {len(row['fallbacks'])} RTN",
+                flush=True,
+            )
+    scores = {m: run_worker(root, args.model, source, m, "score") for m in methods}
+    summary = {}
+    for m, rows in conversions.items():
+        warm = [r["phases"]["quantize"]["seconds"] for r in rows[1:]]
+        summary[m] = dict(
+            cold_s=rows[0]["phases"]["quantize"]["seconds"],
+            warm_median_s=statistics.median(warm) if warm else None,
+            peak_mib=max(p["peak_bytes"] for r in rows for p in r["phases"].values())
+            / 2**20,
+        )
+        if m != "dense":
+            summary[m]["quality"] = compare(scores["dense"]["sums"], scores[m]["sums"])
+    report = dict(
+        protocol=record, conversions=conversions, scores=scores, summary=summary
+    )
+    (root / "report.json").write_text(json.dumps(report, indent=2, allow_nan=False))
+    print(json.dumps(summary, indent=2))
+
+
+if __name__ == "__main__":
+    main()

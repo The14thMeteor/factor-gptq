@@ -1,0 +1,273 @@
+"""One fresh process per conversion or evaluation. Invoked by model.py."""
+
+import gzip
+import hashlib
+import importlib
+import inspect
+import json
+import math
+import sys
+import time
+from collections import Counter
+from contextlib import nullcontext
+from importlib.metadata import version
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+import torch
+from safetensors import safe_open
+from transformers import AutoConfig, AutoModelForCausalLM, AutoTokenizer
+
+from inputs import MODELS, digest
+
+SEED = 20261127
+LOAD = dict(local_files_only=True, dtype=torch.bfloat16, attn_implementation="sdpa")
+
+
+def fingerprint(folder):
+    """Hash logical tensors independently of file boundaries and key order."""
+    hashes = {}
+    for file in folder.glob("*.safetensors"):
+        with safe_open(file, framework="pt", device="cpu") as f:
+            for key in f.keys():
+                if key in hashes:
+                    raise ValueError(f"Duplicate tensor {key}")
+                tensor = f.get_tensor(key)
+                data = tensor.reshape(-1).view(torch.uint8).numpy()
+                hashes[key] = [
+                    f.get_slice(key).get_dtype(),
+                    list(tensor.shape),
+                    hashlib.sha256(data).hexdigest(),
+                ]
+    raw = json.dumps(hashes, sort_keys=True, separators=(",", ":")).encode()
+    packed = {
+        k.removesuffix(".weight_packed") for k in hashes if k.endswith(".weight_packed")
+    }
+    return hashlib.sha256(raw).hexdigest(), packed
+
+
+def convert(name, source, method, train, output):
+    from llmcompressor import oneshot
+    from llmcompressor.modifiers.gptq import GPTQModifier, base
+    from llmcompressor.modifiers.utils.hooks import HooksMixin
+    from llmcompressor.observers.imatrix import IMatrixMSEObserver
+    from llmcompressor.pipelines.sequential.helpers import Subgraph
+
+    entry = importlib.import_module("llmcompressor.entrypoints.oneshot")
+    spec = MODELS[name]
+    rank = None if method == "dense" else 128
+    cutoff = spec["width"] if method == "wide" else 1
+    recipe = GPTQModifier(
+        targets="Linear",
+        ignore=[spec["exclude"]],
+        scheme="W4A16",
+        hessian_rank=rank,
+        hessian_seed=SEED,
+        hessian_min_width=cutoff,
+    )
+    loader = torch.utils.data.DataLoader(
+        [
+            dict(
+                input_ids=torch.tensor(ids),
+                attention_mask=torch.ones(len(ids), dtype=torch.long),
+            )
+            for ids in train
+        ],
+        batch_size=1,
+        shuffle=False,
+    )
+
+    phases, routes, fallbacks = {}, {}, []
+    calls = Counter()
+    start = time.perf_counter()
+    torch.cuda.reset_peak_memory_stats()
+    tokenizer = AutoTokenizer.from_pretrained(source, local_files_only=True)
+    model = AutoModelForCausalLM.from_pretrained(source, **LOAD).to("cuda").eval()
+    names = {m: n for n, m in model.named_modules()}
+    layers = {
+        n
+        for m, n in names.items()
+        if isinstance(m, torch.nn.Linear) and n != spec["exclude"]
+    }
+    wanted = {
+        n
+        for n in layers
+        if method == "all" or (method == "wide" and n.endswith("." + spec["wide"]))
+    }
+
+    def end_phase(label):
+        nonlocal start
+        torch.cuda.synchronize()
+        now = time.perf_counter()
+        phases[label] = dict(
+            seconds=now - start, peak_bytes=torch.cuda.max_memory_allocated()
+        )
+        torch.cuda.reset_peak_memory_stats()
+        start = now
+
+    def after(label, fn):
+        def wrapped(*args, **kwargs):
+            end_phase(label)
+            return fn(*args, **kwargs)
+
+        return wrapped
+
+    prepare, forward, finalize = (
+        base.prepare_batch,
+        Subgraph.forward,
+        GPTQModifier.on_finalize,
+    )
+
+    def observe(batch, params, stats, counts):
+        for layer in batch:
+            obs = layer.weight_observer
+            if not isinstance(obs, IMatrixMSEObserver) or obs.args.group_size != 128:
+                raise ValueError("Expected the default imatrix_mse observer with G128")
+            routes[names[layer]] = not torch.is_tensor(stats[layer])
+        return prepare(batch, params, stats, counts)
+
+    def counted(*args, **kwargs):
+        calls["propagate" if HooksMixin._HOOKS_DISABLED else "calibrate"] += 1
+        return forward(*args, **kwargs)
+
+    def finish(modifier, *args, **kwargs):
+        fallbacks.extend(modifier._rtn_fallback_module_names)
+        return finalize(modifier, *args, **kwargs)
+
+    # Instrument only this benchmark process. Quantization uses the native modifier.
+    end_phase("load")
+    with (
+        patch.object(
+            entry.Oneshot,
+            "apply_recipe_modifiers",
+            after("setup", entry.Oneshot.apply_recipe_modifiers),
+        ),
+        patch.object(entry, "post_process", after("quantize", entry.post_process)),
+        patch.object(base, "prepare_batch", observe),
+        patch.object(Subgraph, "forward", counted),
+        patch.object(GPTQModifier, "on_finalize", finish),
+    ):
+        oneshot(
+            model=model,
+            processor=tokenizer,
+            recipe=recipe,
+            dataset=loader,
+            pipeline="sequential",
+            max_seq_length=256,
+            num_calibration_samples=len(train),
+            shuffle_calibration_samples=False,
+            sequential_targets_per_subgraph=1,
+            sequential_offload_device="cpu",
+            save_compressed=True,
+            output_dir=str(output),
+        )
+    end_phase("export")
+    tensor_hash, packed = fingerprint(output)
+    selected = {n for n, active in routes.items() if active}
+    if not packed or set(routes) != layers or packed != layers or selected != wanted:
+        raise ValueError("Packed modules or factor routing differ from the protocol")
+    if method == "wide" and len(selected) != spec["layers"]:
+        raise ValueError("The cutoff did not select exactly the wide projections")
+    module_dir = Path(inspect.getfile(GPTQModifier)).parent
+    return dict(
+        model=name,
+        revision=spec["rev"],
+        method=method,
+        rank=rank,
+        min_width=cutoff,
+        observer="imatrix_mse",
+        seed=SEED,
+        gpu=torch.cuda.get_device_name(),
+        packages={
+            k: version(k)
+            for k in (
+                "llmcompressor",
+                "torch",
+                "transformers",
+                "compressed-tensors",
+                "numpy",
+            )
+        },
+        code={p.name: digest(p) for p in sorted(module_dir.glob("*.py"))},
+        tensors=tensor_hash,
+        packed=len(packed),
+        factored=len(selected),
+        fallbacks=fallbacks,
+        weight_bytes=sum(p.stat().st_size for p in output.glob("*.safetensors")),
+        phases=phases,
+        calls=dict(calls),
+    )
+
+
+@torch.inference_mode()
+def score(name, folder, panels):
+    checkpoint = folder / "export"
+    ref = json.loads((folder / "cold.json").read_bytes())
+    if fingerprint(checkpoint)[0] != ref["tensors"]:
+        raise ValueError("Export changed before reload")
+    opts = dict(LOAD)
+    if name == "pythia":
+        config = AutoConfig.from_pretrained(checkpoint, local_files_only=True)
+        # Transformers renames GPT-NeoX's embed_out during reload.
+        if config.quantization_config["ignore"] == ["embed_out"]:
+            config.quantization_config["ignore"] = ["lm_head"]
+        opts["config"] = config
+    model, info = AutoModelForCausalLM.from_pretrained(
+        checkpoint, device_map={"": "cuda:0"}, output_loading_info=True, **opts
+    )
+    if any(
+        info.get(k)
+        for k in ("mismatched_keys", "unexpected_keys", "missing_keys", "error_msgs")
+    ):
+        raise ValueError(f"Incomplete reload: {info}")
+    if type(model.hf_quantizer).__name__ != "CompressedTensorsHfQuantizer":
+        raise ValueError("Expected compressed-tensors reload")
+    model.eval()
+    sums, raw = {}, {}
+    start = time.perf_counter()
+    torch.cuda.reset_peak_memory_stats()
+    for group in ("official", "reserved"):
+        raw[group] = []
+        for ids in panels[group]:
+            x = torch.tensor([ids], device="cuda")
+            logits = model(input_ids=x, use_cache=False).logits[0, :-1]
+            loss = torch.nn.functional.cross_entropy(
+                logits.float(), x[0, 1:], reduction="none"
+            )
+            raw[group].append(loss.cpu().tolist())
+            del logits, loss
+        sums[group] = [math.fsum(row) for row in raw[group]]
+    elapsed = time.perf_counter() - start
+    with gzip.open(folder / "token-nll.json.gz", "xt", encoding="utf-8") as f:
+        json.dump(raw, f, allow_nan=False)
+    return dict(
+        tensors=ref["tensors"],
+        sums=sums,
+        forwards=sum(map(len, raw.values())),
+        seconds=elapsed,
+        peak_bytes=torch.cuda.max_memory_allocated(),
+    )
+
+
+if __name__ == "__main__":
+    name, source, root, method, visit = sys.argv[1:]
+    folder = Path(root) / method
+    torch.manual_seed(SEED)
+    torch.set_float32_matmul_precision("highest")
+    torch.backends.cudnn.allow_tf32 = False
+    panels = json.loads((Path(root) / "inputs.json").read_bytes())
+    if visit == "score":
+        result = score(name, folder, panels)
+    else:
+        destination = (
+            nullcontext(folder / "export")
+            if visit == "cold"
+            else TemporaryDirectory(dir=folder)
+        )
+        with destination as path:
+            result = convert(
+                name, Path(source), method, panels["calibration"], Path(path)
+            )
+    with (folder / f"{visit}.json").open("x", encoding="utf-8") as file:
+        json.dump(result, file, allow_nan=False, indent=2)

@@ -1,0 +1,72 @@
+{
+  "qwen3": {
+    "repo": "Qwen/Qwen3-4B-Instruct-2507",
+    "rev": "cdbee75f17c01a7cc42f958dc650907174af0554",
+    "files": {
+      "merges.txt": "20024bfe7c83998e9aeaf98a0cd6a2ce6306c2f0",
+      "vocab.json": "4783fe10ac3adce15ac8f358ef5462739852c569",
+      "config.json": "6988f134db143052042f2bd6e0c897bc6a605189",
+      "generation_config.json": "432531a002c181a19de338313d2375e9d7494d7e",
+      "tokenizer.json": "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4",
+      "tokenizer_config.json": "51c1be0d9192e7f6e6596de71d0f07d58fbc32ac",
+      "model.safetensors.index.json": "4747b0297d3109f14db49886972e3369c9a00b2a",
+      "model-00001-of-00003.safetensors": "75311d91bb08cf0b882913da464a1e722a31fb44db35208663487efb7a3d8ed6",
+      "model-00002-of-00003.safetensors": "0b48adbb1f60e901153d91907ba11ce63bd4b8b584482e730f48808d055dfba1",
+      "model-00003-of-00003.safetensors": "7dd39ccca5e4de123c74c14af44c9bf2eb75df33b4614382af0134528e060d5d"
+    },
+    "width": 9728,
+    "layers": 36,
+    "exclude": "lm_head",
+    "wide": "down_proj"
+  },
+  "qwen25": {
+    "repo": "Qwen/Qwen2.5-0.5B",
+    "rev": "060db6499f32faf8b98477b0a26969ef7d8b9987",
+    "files": {
+      "merges.txt": "20024bfe7c83998e9aeaf98a0cd6a2ce6306c2f0",
+      "vocab.json": "4783fe10ac3adce15ac8f358ef5462739852c569",
+      "config.json": "141506237b9022c4ab3e01734cfafb9310b57d2d",
+      "generation_config.json": "cbbb3133034e192527e5321b4c679154e4819ab8",
+      "tokenizer.json": "443909a61d429dff23010e5bddd28ff530edda00",
+      "tokenizer_config.json": "ba7e4c5637b9732dadcd66286ce48334e8b31e9e",
+      "model.safetensors": "88c142557820ccad55bb59756bfcfcf891de9cc6202816bd346445188a0ed342"
+    },
+    "width": 4864,
+    "layers": 24,
+    "exclude": "lm_head",
+    "wide": "down_proj"
+  },
+  "smol": {
+    "repo": "HuggingFaceTB/SmolLM2-1.7B",
+    "rev": "effd688a12921b4cc83e3312b6feb579f70f9c71",
+    "files": {
+      "config.json": "fdd9cb3110ec94e0f9652f54a0fc48fe21595e78",
+      "generation_config.json": "0fce861c328ff24830f3037d91ce773254447bf7",
+      "merges.txt": "69503b13f727ba3812b6803e97442a6de05ef5eb",
+      "model.safetensors": "1193528982f4ac0c0b707ce36fd7dc03a0ef6f3e1a432deb886dce2e90c300c0",
+      "special_tokens_map.json": "f6652f246cb895ca1edfb16d10b57917b266e335",
+      "tokenizer.json": "f922b1797f0c88e71addc8393787831f2477a4bd",
+      "tokenizer_config.json": "d45192775d58298087a1fedf5967fe5b63b091ab",
+      "vocab.json": "0ad5ecc2035b7031b88afb544ee95e2d49baa484"
+    },
+    "width": 8192,
+    "layers": 24,
+    "exclude": "lm_head",
+    "wide": "down_proj"
+  },
+  "pythia": {
+    "repo": "EleutherAI/pythia-160m",
+    "rev": "50f5173d932e8e61f858120bcb800b97af589f46",
+    "files": {
+      "config.json": "b8368ff94f3bcf3088de5e9912251fc0208ae524",
+      "model.safetensors": "29d2e457a664e41c12c735f20a36dc0956a665f614a54ce5db21a32e75965270",
+      "special_tokens_map.json": "0204ed10c186a4c7c68f55dff8f26087a45898d6",
+      "tokenizer.json": "f74dfbfab8f97770a87769c739fb080c21c8bacc",
+      "tokenizer_config.json": "f1860edb10f80bcaf7b023fce47c68a23b724c23"
+    },
+    "width": 3072,
+    "layers": 12,
+    "exclude": "lm_head",
+    "wide": "dense_4h_to_h"
+  }
+}

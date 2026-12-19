@@ -1,0 +1,269 @@
+{
+  "base": "6bb3b356bc3e71237e5aa63653a4122aba69d22d",
+  "writeback": "38e2bdc6096f5948ed839f1f31e98642645cbad1",
+  "factor_patch_sha256": "d57558dc9f35d1659d1d0f5fd3a4a5df1a3805702484f352b1b39193b858982f",
+  "algorithm_lf_sha256": "a49bb7b25461ae15c49b898f8e680d8e272c9b30250f5b52146a6d8674b97fde",
+  "hardware": {
+    "os": "Windows",
+    "gpu": "NVIDIA GeForce RTX 5090",
+    "driver": "617.14",
+    "cuda": "13.0",
+    "triton-windows": "3.7.1.post27",
+    "torch": "2.12.1+cu130",
+    "python": "3.12.14"
+  },
+  "model": "qwen3",
+  "purpose": "Supplementary tensor identity and peak memory only. Shared compiler caches, no scoring.",
+  "conversions": {
+    "main": {
+      "model": "qwen3",
+      "revision": "cdbee75f17c01a7cc42f958dc650907174af0554",
+      "method": "dense",
+      "rank": null,
+      "min_width": 1,
+      "observer": "imatrix_mse",
+      "seed": 20261127,
+      "gpu": "NVIDIA GeForce RTX 5090",
+      "packages": {
+        "llmcompressor": "0.16.1.dev0",
+        "torch": "2.12.1+cu130",
+        "transformers": "5.27.1",
+        "compressed-tensors": "0.21.0",
+        "numpy": "2.5.3"
+      },
+      "code": {
+        "__init__.py": "716e72b5d6ddbbc7e2b499cdcdb1f7fd5e5c163b06dc0c26ff8bc027baa754c3",
+        "base.py": "e4ad385137f9878dd02e6be1d3b436ad3fe29613a68b64c2873869e319e02d9d",
+        "gptq_quantize.py": "1e32853b568519cbd99b3770d13c2b782b31ea992e1de069c08e9c496b5a0092",
+        "helpers.py": "bf0775a804dd8faac845c8e22cf31a66f2e8319d64b6849019cebe9e44963c03"
+      },
+      "tensors": "18cd41d808a2a2bf57cb85c622571019579ef4666abaaab730e69db98693caf3",
+      "packed": 252,
+      "factored": 0,
+      "fallbacks": [],
+      "weight_bytes": 2651839568,
+      "phases": {
+        "load": {
+          "seconds": 5.126345700002275,
+          "peak_bytes": 8101709824
+        },
+        "setup": {
+          "seconds": 0.0023400000063702464,
+          "peak_bytes": 8101709824
+        },
+        "quantize": {
+          "seconds": 23.268056400003843,
+          "peak_bytes": 9964171776
+        },
+        "export": {
+          "seconds": 1.4780675999936648,
+          "peak_bytes": 2708898816
+        }
+      },
+      "calls": {
+        "calibrate": 1184,
+        "propagate": 1184
+      }
+    },
+    "writeback": {
+      "model": "qwen3",
+      "revision": "cdbee75f17c01a7cc42f958dc650907174af0554",
+      "method": "dense",
+      "rank": null,
+      "min_width": 1,
+      "observer": "imatrix_mse",
+      "seed": 20261127,
+      "gpu": "NVIDIA GeForce RTX 5090",
+      "packages": {
+        "llmcompressor": "0.16.1.dev0",
+        "torch": "2.12.1+cu130",
+        "transformers": "5.27.1",
+        "compressed-tensors": "0.21.0",
+        "numpy": "2.5.3"
+      },
+      "code": {
+        "__init__.py": "716e72b5d6ddbbc7e2b499cdcdb1f7fd5e5c163b06dc0c26ff8bc027baa754c3",
+        "base.py": "b45fa760cf09eccb7ff138519a5e90bdf4ed2cd455e3730372d17fafbf69e525",
+        "gptq_quantize.py": "b416e2bbcfbce9f159cd47f9df6abaff278a93d8f923946bf4f33086c811a21b",
+        "helpers.py": "bf0775a804dd8faac845c8e22cf31a66f2e8319d64b6849019cebe9e44963c03"
+      },
+      "tensors": "18cd41d808a2a2bf57cb85c622571019579ef4666abaaab730e69db98693caf3",
+      "packed": 252,
+      "factored": 0,
+      "fallbacks": [],
+      "weight_bytes": 2651839568,
+      "phases": {
+        "load": {
+          "seconds": 4.242005400010385,
+          "peak_bytes": 8101709824
+        },
+        "setup": {
+          "seconds": 0.002866899987566285,
+          "peak_bytes": 8101709824
+        },
+        "quantize": {
+          "seconds": 22.063394000011613,
+          "peak_bytes": 9764942336
+        },
+        "export": {
+          "seconds": 1.2675066999945557,
+          "peak_bytes": 2708898816
+        }
+      },
+      "calls": {
+        "calibrate": 1184,
+        "propagate": 1184
+      }
+    },
+    "stacked_dense": {
+      "model": "qwen3",
+      "revision": "cdbee75f17c01a7cc42f958dc650907174af0554",
+      "method": "dense",
+      "rank": null,
+      "min_width": 1,
+      "observer": "imatrix_mse",
+      "seed": 20261127,
+      "gpu": "NVIDIA GeForce RTX 5090",
+      "packages": {
+        "llmcompressor": "0.16.1.dev0",
+        "torch": "2.12.1+cu130",
+        "transformers": "5.27.1",
+        "compressed-tensors": "0.21.0",
+        "numpy": "2.5.3"
+      },
+      "code": {
+        "__init__.py": "716e72b5d6ddbbc7e2b499cdcdb1f7fd5e5c163b06dc0c26ff8bc027baa754c3",
+        "base.py": "32c467f05b580d37d888660c9515af7d18a17f5d674953425191cd79a58963f2",
+        "factor.py": "1d565863159cf6aaf1748fd517657c2ce69145eec4165b33e174a1862cccaf86",
+        "gptq_quantize.py": "d5650c98744816879879aa9a8a562472afc43ee180e2e45007258846f3966473",
+        "helpers.py": "aa04f72c92e95097b422fa90fb25b2985f0c2012eb08bce9608755f67de53aa2"
+      },
+      "tensors": "18cd41d808a2a2bf57cb85c622571019579ef4666abaaab730e69db98693caf3",
+      "packed": 252,
+      "factored": 0,
+      "fallbacks": [],
+      "weight_bytes": 2651839568,
+      "phases": {
+        "load": {
+          "seconds": 4.419215699992492,
+          "peak_bytes": 8101709824
+        },
+        "setup": {
+          "seconds": 0.002381000012974255,
+          "peak_bytes": 8101709824
+        },
+        "quantize": {
+          "seconds": 19.171482699995977,
+          "peak_bytes": 9764942336
+        },
+        "export": {
+          "seconds": 1.1041258000041125,
+          "peak_bytes": 2708898816
+        }
+      },
+      "calls": {
+        "calibrate": 1184,
+        "propagate": 1184
+      }
+    },
+    "stacked_wide": {
+      "model": "qwen3",
+      "revision": "cdbee75f17c01a7cc42f958dc650907174af0554",
+      "method": "wide",
+      "rank": 128,
+      "min_width": 9728,
+      "observer": "imatrix_mse",
+      "seed": 20261127,
+      "gpu": "NVIDIA GeForce RTX 5090",
+      "packages": {
+        "llmcompressor": "0.16.1.dev0",
+        "torch": "2.12.1+cu130",
+        "transformers": "5.27.1",
+        "compressed-tensors": "0.21.0",
+        "numpy": "2.5.3"
+      },
+      "code": {
+        "__init__.py": "716e72b5d6ddbbc7e2b499cdcdb1f7fd5e5c163b06dc0c26ff8bc027baa754c3",
+        "base.py": "32c467f05b580d37d888660c9515af7d18a17f5d674953425191cd79a58963f2",
+        "factor.py": "1d565863159cf6aaf1748fd517657c2ce69145eec4165b33e174a1862cccaf86",
+        "gptq_quantize.py": "d5650c98744816879879aa9a8a562472afc43ee180e2e45007258846f3966473",
+        "helpers.py": "aa04f72c92e95097b422fa90fb25b2985f0c2012eb08bce9608755f67de53aa2"
+      },
+      "tensors": "a656e9a21f5dfc8c90f8e3fc17eee50692693908c2d5c7cf06b9965e3eba7356",
+      "packed": 252,
+      "factored": 36,
+      "fallbacks": [],
+      "weight_bytes": 2651839568,
+      "phases": {
+        "load": {
+          "seconds": 4.548435300006531,
+          "peak_bytes": 8101709824
+        },
+        "setup": {
+          "seconds": 0.0033927999902516603,
+          "peak_bytes": 8101709824
+        },
+        "quantize": {
+          "seconds": 16.951373900010367,
+          "peak_bytes": 8610912256
+        },
+        "export": {
+          "seconds": 1.148151899993536,
+          "peak_bytes": 2708767744
+        }
+      },
+      "calls": {
+        "calibrate": 1184,
+        "propagate": 1184
+      }
+    }
+  },
+  "native_tests": {
+    "factor_only": {
+      "passed": 140,
+      "skipped": 16
+    },
+    "with_writeback": {
+      "passed": 140,
+      "skipped": 16
+    },
+    "skips": {
+      "dual_cuda": 1,
+      "intel_xpu": 15
+    }
+  },
+  "cpu_gloo": {
+    "processes": 2,
+    "factor_guard": "rejected on both ranks",
+    "default_skip_cpu": "rank parameters differed on both checkouts",
+    "skip_cpu_false": "all qparams matched on both ranks and both checkouts",
+    "sha256": "b832533d91d535c1231b6375089d2348bf816ab3c1769d926c2b133f65f2c7e6",
+    "nccl_tested": false
+  },
+  "reference": {
+    "torch_2_5_1_cpu_wheel": {
+      "passed": 16,
+      "skipped": 1
+    },
+    "torch_2_12_1_cuda": {
+      "passed": 17
+    },
+    "shape_sweep": 144
+  },
+  "example": {
+    "checkpoint": "qwen25",
+    "calibration_lengths_words": [
+      24,
+      67,
+      91,
+      128
+    ],
+    "packed_layers": 168,
+    "quantizer": "CompressedTensorsHfQuantizer",
+    "finite_logits": [
+      1,
+      6,
+      151936
+    ]
+  }
+}
