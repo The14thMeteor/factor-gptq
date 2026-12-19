@@ -1,103 +1,198 @@
-# How the factor solve works
+# Derivation of Factor GPTQ
 
-Let $X$ contain $N$ unpadded input rows of width $n$. We want the output of
-one linear layer with weights $W$ to change as little as possible after
-rounding to $Q$. For one output row the squared reconstruction loss has
-Hessian $H=2X^\top X/N$. This is a local reconstruction objective. It makes
-no guarantee about a model's next-token loss.
+[GPTQ](https://arxiv.org/abs/2210.17323) rounds one weight column at a time
+and adjusts the remaining columns to compensate. Factor GPTQ replaces
+the layer Hessian with a diagonal matrix plus a low-rank term. We can
+then compute the block updates without forming the full inverse.
 
-## One pass over calibration rows
+## Layer reconstruction
 
-Draw a seeded Gaussian matrix $\Omega\in\mathbb R^{n\times r}$ using a local
-generator. For each input batch accumulate the column sums of squares and
-$X_b^\top(X_b\Omega)$. Applying the normalization gives the empirical
-diagonal $h$ and $Y=H\Omega$. Let $V\Lambda V^\top$ be the eigendecomposition
-of the symmetrized $\Omega^\top Y$. Retain positive eigenvalues above
-$r\epsilon\lambda_{\max}$ in FP32. Form
+Let $X\in\mathbb{R}^{N\times n}$ contain $N>0$ unpadded calibration inputs.
+Let $W,Q\in\mathbb{R}^{m\times n}$ be the original and dequantized weights.
+For one output feature, write the corresponding rows as $w^\top$ and $q^\top$.
+Before restricting $q$ to the quantization grid, we can differentiate
+the mean squared change in that output.
 
 $$
-U=Y V \Lambda^{-1/2},\qquad
-d_i=\max(0,h_i-\lVert U_{i,:}\rVert_2^2),\qquad
+\ell(q)=\frac{1}{N}\lVert X(w-q)\rVert_2^2,\qquad
+H=\nabla_q^2\ell=\frac{2}{N}X^\top X.
+$$
+
+All output features share $H$. It equals twice the empirical second
+moment matrix of the inputs, computed without centering.
+We evaluate [model perplexity](results.md) separately.
+
+## Nyström approximation with a diagonal correction
+
+Draw $\Omega\in\mathbb{R}^{n\times r}$ once with independent Gaussian
+entries of mean zero and variance $1/n$. A single pass over batches $X_b$
+gives the diagonal $h$ and a sketch $Y$ of $H$.
+
+$$
+h_i=\frac{2}{N}\sum_{k=1}^N X_{ki}^2=H_{ii},\qquad
+Y=\frac{2}{N}\sum_b X_b^\top(X_b\Omega)=H\Omega.
+$$
+
+The [Nyström approximation](https://arxiv.org/abs/1706.05736) is
+$Y(\Omega^\top Y)^\dagger Y^\top$, where $\dagger$ denotes the Moore–Penrose
+pseudoinverse. We symmetrize $\Omega^\top Y$ and keep eigenvalues above
+$r\,\epsilon_{\mathrm{FP32}}\lambda_{\max}$, where $\epsilon_{\mathrm{FP32}}$ is
+machine epsilon. Let $\Lambda_+$ contain the retained eigenvalues and
+$V_+$ the corresponding orthonormal eigenvectors. Then
+
+$$
+U=YV_+\Lambda_+^{-1/2},\qquad
+d_i=h_i-\lVert U_{i,:}\rVert_2^2,\qquad
 \widehat H=\operatorname{diag}(d)+UU^\top.
 $$
 
-The implementation scales down rows of $U$ whose energy exceeds $h_i$
-through roundoff before computing $d$. This retains the empirical diagonal
-up to floating-point error. Off-diagonal entries are approximate. Two
-different matrices with identical diagonals can yield different int4 codes.
+To see why $d_i\ge 0$, set $G=H^{1/2}\Omega$. Since $\Omega^\top Y=G^\top G$,
+$G V_+\Lambda_+^{-1/2}$ has orthonormal columns in exact arithmetic.
+With $\Pi$ the orthogonal projector onto their span, we have
+$UU^\top=H^{1/2}\Pi H^{1/2}\preceq H$.
 
-The sketch retains $n(2r+1)$ FP32 values. A dense matrix retains $n^2$.
-For $n=9728$ and $r=128$, these are 9.54 and 361 MiB per layer. Both APIs
-keep the dense representation when $n\le 2r+1$. Peak conversion memory
-also includes live weights, activations, observer state, block factors,
-temporary buffers and packing.
+The code pads $U$ to $r$ columns with zeros. If roundoff makes a row's
+squared norm exceed $h_i$, it rescales that row before computing
+$d_i=\max(0,h_i-\lVert U_{i,:}\rVert_2^2)$. This preserves the diagonal of
+$H$ up to roundoff. The off-diagonal entries remain approximate.
+$UU^\top$ has rank at most $r$, while $\widehat H$ can have full rank.
 
-## GPTQ for the chosen matrix
+## Column order and damping
 
-Apply the column order once to both weights and factor rows. Groups remain
-attached to the original column in the standalone reference. Let $D$ be the
-diagonal residual after damping and treatment of unused features. First
-assume $D>0$. Write $M=D+UU^\top$ in that order. Dense GPTQ would use
-the upper triangular $R$ satisfying $R^\top R=M^{-1}$.
+Use the same order for the columns of $W$, the rows of $U$ and the entries
+of $d$. The [standalone API](usage.md) defaults to decreasing $h_i$ and
+keeps each column's original quantization group.
 
-For the current block $B$ and all remaining columns $J$ define
-
-$$
-S_J=I+U_J^\top D_J^{-1} U_J,\qquad
-A_B=U_B S_J^{-1},\qquad
-K_B=D_B+A_B U_B^\top .
-$$
-
-By the Woodbury identity, $M_{BJ}M_{JJ}^{-1}=A_B U_J^\top D_J^{-1}$.
-The Schur complement of $M_{JJ}$ is $K_B$. Block inversion therefore gives
+If all inputs are zero or the calibration set is empty, the solver uses
+round-to-nearest (RTN) on the original weights. Otherwise, set $a_i=1$
+when $h_i=0$ and $a_i=0$ elsewhere. Zero the weight columns with $a_i=1$
+and replace their Hessian diagonal entries by one before adding damping.
 
 $$
-R_{BB}^\top R_{BB}=K_B^{-1},\qquad
-R_{BJ}=-R_{BB} A_B U_J^\top D_J^{-1}.
+M=D+UU^\top,\qquad
+D=\operatorname{diag}(d+a)+\lambda I,\qquad
+\lambda=\text{damping}\cdot\operatorname{mean}(h+a).
 $$
 
-After eliminating the first block, the trailing triangular factor is the
-upper Cholesky factor of $M_{JJ}^{-1}$. This proves the recurrence for
-successive suffixes. We accumulate $S_J$ right to left, solve small
-triangular systems, and obtain $R_{BB}$ by reversing a Cholesky factorization
-of the row- and column-reversed $K_B$. No inverse of size $n$ is needed.
+## GPTQ block updates
 
-The native GPTQ block routine returns normalized errors $E_B$. If $T_B$
-is the block input before within-block compensation, then
-$E_BR_{BB}=T_B-Q_B$. The usual correction on future columns is
-$-E_B R_{BJ}$. Start a matrix $Z$ of shape (output rows, rank) at zero.
-When visiting $B$, use
+Assume $M$ is positive definite. Let $R$ be the upper Cholesky factor of
+the **inverse**, so $R^\top R=M^{-1}$. Partition the columns into a
+quantized prefix $P$, the current block $B$ and the remaining columns $J$.
+Write $U_B$ for the rows of $U$ in $B$ and $D_B$ for the corresponding
+diagonal block.
+
+For the suffix $F=B\cup J$, triangularity gives
+$M_{FF}=R_{FF}^{-1}R_{FF}^{-\top}$. Hence $R_{FF}^\top R_{FF}=(M_{FF})^{-1}$.
+Taking the first block row of this identity and using the Schur complement
+of $M_{JJ}$ gives
 
 $$
-T_B=W_B+Z(D_B^{-1}U_B)^\top,\qquad
-Z\leftarrow Z+E_B R_{BB} A_B.
+\begin{aligned}
+K_B &= M_{BB}-M_{BJ}(M_{JJ})^{-1}M_{JB},\\
+R_{BB}^\top R_{BB} &= K_B^{-1},\\
+R_{BJ} &= -R_{BB}M_{BJ}(M_{JJ})^{-1}.
+\end{aligned}
 $$
 
-This is the same block correction in exact arithmetic for the **same**
-matrix $M$, order, grid and rounding rule. The approximation is in the
-choice of $M$. Finite precision near rounding thresholds can still change
-the codes. [The independent test](../tests/test_quantize.py) materializes
-that matrix and solves column by column.
+Let $T_B$ be the weights entering the block. When column $j$ is reached,
+its current value $t_j$ includes the corrections from earlier columns in
+the block. GPTQ rounds it to $q_j$ and subtracts $e_j R_{jk}$ from each
+later column $k$, where $e_j=(t_j-q_j)/R_{jj}$. Stacking the errors gives
 
-## Edge cases
+$$
+E_B R_{BB}=T_B-Q_B,\qquad
+\Delta W_J=-E_B R_{BJ}.
+$$
 
-- With positive damping, unused input columns are zeroed unless the whole
-  layer is empty. A wholly empty layer uses round-to-nearest (RTN) on its
-  original weights. The standalone API rejects nonfinite inputs.
-- Zero residual variance at zero damping can coexist with invertible $M$.
-  The solver then uses FP64 elimination. Starting with $C=I$ on the right,
-  compute $A=U_B C$, $K=D_B+A U_B^\top$, $L=K^{-1}A$ and update
-  $C\leftarrow C-A^\top L$. Forward compensation uses
-  $T_B=W_B+ZL^\top$ and $Z\leftarrow Z+(W_B-Q_B)U_B$. This avoids division
-  by a zero residual. Failed pivots select RTN separately for each layer.
-- For fixed block width $b$ the persistent block factors require
-  $O(n b+n r)$ space, plus the output-row by rank state. Workspace for the
-  small solves is bounded by a fixed number of blocks. A block covering
-  the entire layer still costs $O(n^2)$.
+### Positive definite diagonal term
 
-## Background
+When $D$ is positive definite, define
 
-The rounding and error feedback follow [Frantar et al., GPTQ](https://arxiv.org/abs/2210.17323).
-For the sketch, see [Tropp et al., Fixed-Rank Approximation of a Positive-Semidefinite Matrix from Streaming Data](https://arxiv.org/abs/1706.05736).
-The diagonal correction and blocked implementation here are described so they
-can be checked independently. No priority claim is made.
+$$
+V=D^{-1}U,\qquad S_J=I+U_J^\top V_J,\qquad A_B=U_B S_J^{-1}.
+$$
+
+By the Woodbury identity, $(M_{JJ})^{-1}U_J=V_J S_J^{-1}$.
+Since $M_{BJ}=U_B U_J^\top$, we get
+$M_{BJ}(M_{JJ})^{-1}=A_B V_J^\top$ and hence
+
+$$
+K_B=D_B+A_B U_B^\top,\qquad
+\Delta W_J=(E_B R_{BB} A_B)V_J^\top.
+$$
+
+A right-to-left pass accumulates $S_J$, excluding the current block.
+Let $P_b$ be the reversal matrix of size $b$.
+If $L L^\top=P_b K_B P_b^\top$ is a lower Cholesky
+factorization, then $R_{BB}=P_b^\top L^{-1}P_b$. The implementation uses
+triangular solves.
+
+All earlier corrections to block $B$ share the right factor $V_B^\top$.
+Accumulate their left factors in $Z\in\mathbb{R}^{m\times r}$, initially
+zero. Form $T_B$ before rounding and update $Z$ afterwards.
+
+$$
+T_B=W_B+ZV_B^\top,\qquad
+Z\leftarrow Z+E_B R_{BB}A_B.
+$$
+
+In [the solver](../src/factor_gptq/factor.py), `upper` is $R_{BB}$,
+`scaled` is $V$, `gain` is $R_{BB}A_B$ and `state` is $Z$.
+
+### Singular diagonal term
+
+Without damping, $D$ may be singular even when $M$ is positive definite.
+For example, $D=\operatorname{diag}(0,1)$ and $U=(1,1)^\top$ give
+$M=\left(\begin{smallmatrix}1&1\\1&2\end{smallmatrix}\right)$, with determinant one.
+
+Eliminate blocks from right to left, starting with $C=I$. After eliminating
+$J$, the matrix on $\mathcal{I}=P\cup B$ has the form
+$D_{\mathcal{I}}+U_{\mathcal{I}} C U_{\mathcal{I}}^\top$.
+Taking the Schur complement of block $B$ gives
+
+$$
+\begin{aligned}
+A_B &= U_B C, & K_B &= D_B + A_B U_B^\top,\\
+L_B &= K_B^{-1}A_B, & C &\leftarrow C-A_B^\top L_B.
+\end{aligned}
+$$
+
+To see which weights enter $B$, apply the GPTQ block identities to the
+entire prefix $P$ and suffix $F=B\cup J$. The corrected suffix satisfies
+
+$$
+T_F-W_F=-E_P R_{PF}=(W_P-Q_P)M_{PF}(M_{FF})^{-1}.
+$$
+
+Here $T_F$ minimizes the quadratic with $Q_P$ fixed. Eliminating $J$
+from the system gives $(T_B-W_B)K_B=(W_P-Q_P)U_P A_B^\top$.
+Thus the state tracks the error relative to the original weights,
+$Z=(W_P-Q_P)U_P$, and the updates become
+
+$$
+T_B=W_B+ZL_B^\top,\qquad
+Z\leftarrow Z+(W_B-Q_B)U_B.
+$$
+
+This reverse pass uses FP64, then casts the factors back to FP32.
+The solver falls back to RTN for a layer if factorization fails or if
+the square of a Cholesky diagonal entry falls at or below the numerical
+tolerance.
+
+## Equivalence and memory use
+
+In exact arithmetic both recurrences reproduce dense GPTQ for the same
+$M$, column order, quantization grid and rounding rule. The
+[reference test](../tests/test_quantize.py) constructs that matrix and
+quantizes it column by column. Replacing $H$ with $\widehat H$ can change
+the codes, as can roundoff near a rounding threshold.
+
+Calibration stores $\Omega$, $Y$ and $h$, or $n(2r+1)$ FP32 values.
+At $n=9728$ and $r=128$ that is 9.54 MiB per layer, compared with 361 MiB
+for the full Hessian. Both APIs keep the dense matrix when $n\le 2r+1$.
+
+With block size $b$, the solver stores $O(nb+nr)$ block factors and
+$O(mr)$ running state in addition to the weights. A full-width block
+still costs $O(n^2)$. [Peak GPU memory](results.md) also includes the
+model, activations, observer state and temporary buffers.

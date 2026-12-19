@@ -1,12 +1,14 @@
 # Factor GPTQ
 
-[English](README.md) · [算法推导](docs/algorithm.md) · [复现实验](benchmarks/README.md) · [LLM Compressor 集成](integrations/llmcompressor/README.md)
+[English](README.md) · [算法原理](docs/algorithm.md) · [使用说明](docs/usage.md) · [复现实验](benchmarks/README.md)
 
-Factor GPTQ 面向输入很宽的线性层。校准时保留每个输入特征的平方和，再用低秩矩阵近似特征之间的相关性。以 Qwen3-4B 的 MLP 下投影为例，输入宽度为 9,728，秩为 128，单层校准统计量从 361 MiB 减到 9.54 MiB。整模实测还要计入权重、激活和求解过程的临时空间。
+Factor GPTQ 将 `torch.nn.Linear` 的权重量化为 INT4。为节省校准时的显存，它对每层的 Hessian 矩阵做 Nyström 低秩近似，同时保留原矩阵的对角元。
 
-## 先试一层
+Qwen3-4B 的 MLP 下投影层（`down_proj`）有 9,728 个输入特征。用 FP32 保存完整的 Hessian 矩阵，每层需要 361 MiB。使用 Factor GPTQ（`rank=128`）时，每层的校准统计量只占 9.54 MiB。
 
-在装有 PyTorch 的 Python 3.10 或更高版本环境里，从仓库根目录运行以下命令。无需模型或数据集。
+## 快速开始
+
+示例可在 CPU 上运行，需要 Python 3.10+ 和 PyTorch 2.5+。在仓库根目录执行以下命令。
 
 ```sh
 python -m pip install .
@@ -17,30 +19,40 @@ python examples/linear.py
 import torch
 from factor_gptq import quantize
 
+torch.manual_seed(7)
 layer = torch.nn.Linear(512, 64, bias=False)
-batches = (torch.randn(128, 512) for _ in range(8))
-q = quantize(layer.weight, batches, rank=32, seed=7)
-print(q.packed.shape, q.scales.shape, q.used_rtn)
+x = torch.randn(1024, 512)
+q = quantize(layer.weight, x, rank=32)
+
+print(q.packed.shape)  # torch.Size([64, 256])，每字节存两个权重
 weight = q.dequantize(layer.weight.dtype)
 ```
 
-- `batches` 可以换成形状为 `[..., 输入宽度]` 的张量。校准只遍历一遍。有填充时先用 `x[mask.bool()]` 选出有效行。
-- 设置 `rank=None` 可以在同一量化网格上做稠密对照。若输入宽度不超过 `2 * rank + 1`，自动使用稠密算法。默认组宽和块宽都是 128，阻尼为 0.01。
-- `q.packed` 每字节存两个有符号 4 位整数。原权重保持不变。`q.used_rtn` 表示是否退回普通舍入。保存、回读与尾组处理见[使用说明](docs/usage.md)。
-- 量化整模时，按[集成说明](integrations/llmcompressor/README.md)给 LLM Compressor 打补丁。它沿用上游的观察器、计算内核和模型格式。支持单进程 Linear 校准。
+校准时，把 `x` 换成该层的输入激活。可以传入形状为 `[..., in_features]` 的张量，也可以用迭代器分批传入。`quantize` 不会修改原权重。
 
-## 看实测结果
+当 `rank=None` 或 `in_features <= 2 * rank + 1` 时，`quantize` 使用完整的 Hessian 矩阵。
 
-在 RTX 5090 上用 Qwen3-4B 复跑，252 个线性层中只近似 36 个 MLP 下投影层。转换峰值从 9,502.6 降到 8,452.5 MiB。三轮热缓存的校准量化中位数从 33.59 降到 29.79 秒，其中一轮稠密版更快。这里测的是离线转换，不能据此推算推理速度。
+## LLM Compressor 集成
 
-四个模型中，Qwen3-4B、Qwen2.5-0.5B 和 SmolLM2-1.7B 在两组文章上都满足预设的 1% 困惑度容差。Pythia-160m 两组都没通过。换模型要重测。[原始轮次和限制](docs/results.md)
+按[集成说明](integrations/llmcompressor/README.md)应用补丁后，可用 [compress.py](examples/compress.py) 量化整个模型，导出 `compressed-tensors` 格式的权重。补丁默认使用常规 GPTQ。低秩近似目前只支持线性层，校准时需要使用单个进程。
+
+## 基准测试
+
+在 RTX 5090 上用 LLM Compressor 量化 Qwen3-4B-Instruct-2507（W4A16，组大小 128）。参与量化的 252 个线性层中，仅 36 个 `down_proj` 层使用了低秩近似（`rank=128`）。
+
+| 方法 | 转换期间的峰值显存 | 校准与量化耗时 |
+| --- | ---: | ---: |
+| 常规 GPTQ | 9,502.6 MiB | 33.59 秒 |
+| Factor GPTQ | 8,452.5 MiB | 29.79 秒 |
+
+耗时取预热后三次运行的中位数，其中两次 Factor GPTQ 更快。
+
+[困惑度评测](docs/results.md)以常规 GPTQ 为基准，要求困惑度相对增幅的单侧 95% 置信上限不超过 1%。Qwen3-4B、Qwen2.5-0.5B 和 SmolLM2-1.7B 通过了两组测试，Pythia-160m 两组都未通过。
 
 ```sh
 python -m pip install ".[test,bench]"
 python -m pytest -q
-python benchmarks/linear.py --device cpu
-python benchmarks/replay.py
-python benchmarks/replay.py --historical
+python benchmarks/linear.py --device cpu   # 单层基准测试
+python benchmarks/replay.py                # 用已有数据重算四个模型的结果
+python benchmarks/replay.py --historical   # 五款 GPU 的历史结果（含写回优化）
 ```
-
-倒数第二条命令复核当前补丁的四模型结果。最后一条复核历史五卡实验，那一版同时包含旧写回优化。两份报告分别保留，显存收益不能相加。

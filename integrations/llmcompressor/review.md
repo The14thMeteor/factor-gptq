@@ -1,36 +1,42 @@
-# Review notes for an optional GPTQ calibration path
+# Factor GPTQ patch review
 
-The proposed scope is single-process Linear calibration with a diagonal plus
-low-rank second moment. The native dense default is preserved. The separate
-writeback change is independently reviewable.
+The patch adds an optional approximation to the layer Hessian in
+`GPTQModifier`. It applies to [LLM Compressor `6bb3b35`](https://github.com/vllm-project/llm-compressor/commit/6bb3b356bc3e71237e5aa63653a4122aba69d22d)
+independently of [writeback PR #3704](https://github.com/vllm-project/llm-compressor/pull/3704).
 
-## Changes to review
+## Changes to GPTQ
 
-- `GPTQModifier` collects the usual masked input rows. A positive
-  `hessian_rank` requests a seeded projection. `hessian_min_width` narrows
-  eligibility. The modifier retains dense statistics if a sketch costs as
-  much storage. Unsupported distributed and non-Linear uses fail early.
-- The memory planner accounts for projection, product, diagonal, block solves
-  and observer parameters. The actual model peak still needs measurement.
-- The shared solver accepts the existing block update with the observer's
-  parameters. The dispatcher uses the same Triton or eager implementation
-  as dense GPTQ. LUTB remains dense. No new runtime dependency is introduced.
-- The YAML example uses Qwen3-4B's input-width cutoff. The approximation can
-  change rounding, later-layer calibration and final perplexity.
+Setting `hessian_rank` requires a single process and `torch.nn.Linear`
+targets. Eligible layers collect the diagonal and a random projection
+of the Hessian from the same masked inputs as dense GPTQ. Other layers
+keep the full Hessian. `GPTQLutBModifier` stays dense.
 
-## Evidence for discussion
+The batch planner accounts for the projection matrix, projected Hessian,
+diagonal, block factors, temporary buffers and observer parameters.
+The [solver](../../src/factor_gptq/factor.py) uses the existing Triton or
+PyTorch kernel with the observer's scales and zero points. The output
+format is unchanged.
 
-Use the [measured comparison](../../docs/results.md) and
-[test instructions](README.md). In the four-model replication the wide-only
-recipe passed both perplexity checks on three models. Pythia-160m missed both.
-All exported Qwen3-4B tensors with the option disabled matched unmodified
-upstream. The same check passed with writeback enabled. The CPU Gloo
-diagnostic is supplemental. The two-GPU NCCL test and Intel XPU suite
-remain unverified for this patch.
+## Compatibility and quality
 
-## Open design question
+With the approximation disabled, Qwen3-4B exports matched upstream tensor
+for tensor, both with and without the writeback patch. With it enabled,
+rounding decisions can change the activations used to calibrate later
+layers. Three of the four [models tested](../../docs/results.md) met the
+perplexity criterion on both evaluation sets. Pythia-160m missed it on both.
 
-Would maintainers prefer the simple width cutoff, or should selection live
-in the recipe's existing target rules? For fused projections and MoE layers,
-input width alone can select unintended modules. Dense calibration should
-remain the default until that interface and model coverage are agreed.
+A two-process Gloo test confirmed that the modifier rejects distributed
+Factor GPTQ. A separate CPU run of the dense synchronization test failed
+on both checkouts because the upstream broadcast helper defaults to
+`skip_cpu=True`. With `skip_cpu=False` in that test, the weights, scales,
+global scales and zero points matched byte for byte across processes and
+checkouts. The patch leaves this default unchanged. The two-GPU NCCL and
+Intel XPU tests remain unverified.
+
+## Layer selection
+
+The [example recipe](README.md) uses an input width of at least 9,728
+to select Qwen3-4B's MLP down projections. A width cutoff can also match
+fused projections or experts of the same width in other architectures.
+Should selection use the existing recipe target rules instead of adding
+`hessian_min_width`?

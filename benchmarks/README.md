@@ -1,11 +1,12 @@
-# Reproduce the measurements
+# Reproducing the benchmarks
 
-Run commands from the repository root. Choose the smallest experiment that
-answers your question. [Protocol](PROTOCOL.md) · [Measured results](../docs/results.md)
+[Experimental protocol](PROTOCOL.md) · [Results](../docs/results.md)
 
-## Recompute the tables on CPU
+Run all commands from the repository root.
 
-Only NumPy is needed for the replay. No model files or network access are used.
+## Recompute the published numbers
+
+Replay runs offline on CPU with NumPy.
 
 ```sh
 python -m pip install "numpy>=1.24"
@@ -13,18 +14,21 @@ python benchmarks/replay.py
 python benchmarks/replay.py --historical
 ```
 
-The first command after installation reads the [four current reports](../results/2026-12-19).
-The second reads [the historical measurements](data/historical.json.gz). Each
-quality line gives the factor/dense perplexity ratio and its one-sided 95%
-upper bound, first on the official panel and then on the reserved panel.
-Both bounds must be at most 1.01. A printed `FAIL` reports an observed
-quality miss. Corrupt or inconsistent measurements raise an exception.
+The default command reads the [four model reports and writeback checks](../results/2026-12-19).
+`--historical` reads the [earlier four-model and five-GPU runs](data/historical.json.gz).
 
-The two studies have different timing boundaries. Current model runs report
-calibration and quantization only. Historical five-device runs report load
-through save. In both studies the first visit is excluded from warm medians.
+Each line gives the perplexity ratio to dense GPTQ and its one-sided
+95% upper confidence bound in brackets. The first pair is for `official`,
+the second for `reserved`. Here is the Pythia-160m result.
 
-## Run the single-layer reference
+```text
+wide                    1.00668 [1.02540]  1.01170 [1.02278]  FAIL
+```
+
+`FAIL` means at least one upper bound exceeds 1.01. Replay raises an
+exception if the recomputed values disagree with the report.
+
+## Benchmark a single layer
 
 ```sh
 python -m pip install ".[bench]"
@@ -32,69 +36,93 @@ python benchmarks/linear.py --device cpu --out runs/cpu.json
 python benchmarks/linear.py --device cuda --out runs/cuda.json
 ```
 
-This is synthetic W4 with fixed scales. Inputs are generated on CPU from
-a shared 32-dimensional basis plus independent noise. Calibration and
-evaluation draw separate rows. Both methods use the same weights, group size
-and data. A nearest-rounding control uses the same scale grid. Reported
-error is the sum of squared output errors divided by the sum of squared
-unquantized outputs. Timing includes calibration, rounding and packing.
-CUDA peak is incremental above the tensors already resident. One warm-up
-per method precedes three measured visits. Inspect `--help` to vary the shape.
+Both devices use the same synthetic weights (128 rows, 1,024 columns)
+and inputs generated on CPU. The 512 calibration rows and 256 evaluation
+rows are independent draws from a shared 32-dimensional basis plus noise.
 
-## Rebuild a complete W4A16 model
+Dense GPTQ, Factor GPTQ (`rank=64`) and round-to-nearest use the same
+group scales. For evaluation inputs $X$, original weights $W$ and
+dequantized weights $Q$, the relative squared output error is
 
-Install the [native integration](../integrations/llmcompressor/README.md) in
-a separate environment. Use a BF16-capable CUDA GPU. The first example
-fetches the public pinned inputs. Downloads and exports can occupy several
-gigabytes. Choose new output paths for new experiments.
+$$
+\frac{\lVert X(W-Q)^\top\rVert_F^2}{\lVert XW^\top\rVert_F^2}.
+$$
+
+Each GPTQ method runs once to warm up, then three times to measure
+calibration, quantization and packing. CUDA memory is the peak increase
+over the allocation at the start of each run. See `--help` for options.
+
+## Quantize and evaluate full models
+
+Use the [patched LLM Compressor](../integrations/llmcompressor/README.md)
+environment and a BF16-capable CUDA GPU. `--download` fetches the pinned
+checkpoint and WikiText-2 files. Use a new `--out` directory and allow
+several gigabytes for inputs and exports.
 
 ```sh
-python benchmarks/model.py qwen25 --download --out runs/qwen25
 python benchmarks/model.py qwen3 --download --warm-runs 3 --out runs/qwen3
+python benchmarks/model.py qwen25 --download --out runs/qwen25
 python benchmarks/model.py smol --download --out runs/smol
 python benchmarks/model.py pythia --download --out runs/pythia
 python benchmarks/replay.py runs/qwen3/report.json
 ```
 
-For an offline run, supply the pinned snapshot and the parent directory of
-`wikitext-2-raw-v1/`. No credentials are needed by the worker.
+For local files, point `--model-dir` to the checkpoint and `--corpus-dir`
+to the directory containing `wikitext-2-raw-v1/`.
 
 ```sh
 python benchmarks/model.py qwen3 --model-dir /models/qwen3 --corpus-dir /data/wikitext --warm-runs 3 --out runs/qwen3-local
 ```
 
-The default pair is `dense` and `wide`. Add `--all-layers` for a third
-method. Model aliases, thresholds, exact revisions and file digests are in
-[models.json](data/models.json). All 152 article windows per model are
-verified against [frozen token hashes](data/windows.json.gz) before use.
-WikiText-2 raw comes from [Salesforce/wikitext](https://huggingface.co/datasets/Salesforce/wikitext/tree/b08601e04326c79dfdd32d625aee71d232d685c3/wikitext-2-raw-v1).
+### Inputs and methods
 
-Each method has a separate compiler cache. Each conversion runs in a fresh
-process. The cold export is kept in `<out>/<method>/export` for a separate
-reload. Warm exports are temporary. The driver compares every logical
-tensor's name, shape, dtype and byte digest across visits. A failed run leaves
-its log and measurements in place.
+Before quantization the driver verifies the [model files](data/models.json),
+[WikiText-2 files](inputs.py) and [token hashes](data/windows.json.gz)
+for all 152 windows per model. Each window comes from a different article.
 
-- `protocol.json` records code and data hashes. `inputs.json` contains the
-  selected token sequences for local use.
-- `cold.json` and `warm-*.json` contain per-visit time, memory, layer counts,
-  fallback names, source hashes and forward-call counts.
-- `token-nll.json.gz` keeps every scored token loss locally. `score.json` keeps
-  article sums in frozen order. `report.json` combines visits, article sums
-  and paired statistics for offline replay. Share the report without the inputs.
-- For Pythia, Transformers maps the checkpoint's `embed_out` to `lm_head`.
-  The worker adjusts only the in-memory ignore list during reload if needed.
+| Set | Source | Articles | Tokens per article |
+| --- | --- | ---: | ---: |
+| Calibration | Training split | 32 | 256 |
+| `official` | Validation and test splits | 12 + 12 | 1,024 |
+| `reserved` | Training split, disjoint from calibration | 96 | 512 |
+
+The driver compares `dense` (full Hessian) with `wide` (approximation on
+wide MLP projections). `--all-layers` adds a third method, `all`, for
+all eligible layers. The worker verifies layer selection and packing.
+
+Each run starts a new process. Methods alternate order and have separate
+compiler caches. The first export is kept for scoring. Later exports are
+temporary and must match it in tensor names, shapes, dtypes and bytes.
+
+### Output files
+
+| Path under `--out` | Contents |
+| --- | --- |
+| `protocol.json` | Run settings and hashes of the code, protocol and inputs |
+| `inputs.json` | Token IDs for all windows |
+| `<method>/cold.json`, `<method>/warm-*.json` | Phase times, peak memory, layer counts, fallbacks and forward counts |
+| `<method>/export/` | First compressed checkpoint |
+| `<method>/token-nll.json.gz` | Negative log-likelihood of each scored token |
+| `<method>/score.json` | Per-article sums after reloading the checkpoint |
+| `report.json` | Conversion measurements, article sums and paired statistics for replay |
+
+Scoring uses teacher forcing and skips each window's first token.
+For Pythia, Transformers renames `embed_out` to `lm_head`. When needed,
+the worker adjusts the ignore list in memory during reload.
 
 ## Historical archive
 
-The archive preserves per-article losses, visit measurements, revision
-identifiers and SHA-256 hashes of the original records. Decompress it as
-UTF-8 JSON. The visit `seconds` array is ordered as load, setup, calibration
-and quantization, export. The four original arm names `upstream`, `writeback`,
-`dense` and `down` mean unmodified upstream, the old writeback patch,
-both historical patches with approximation off, and both patches with
-wide layers approximated. `all` is a separate all-layer ablation.
+| Key | LLM Compressor configuration |
+| --- | --- |
+| `upstream` | Original dense GPTQ |
+| `writeback` | Earlier writeback patch alone |
+| `dense` | Both earlier patches, approximation disabled |
+| `down` | Both earlier patches, approximation on wide MLP projections |
+| `all` | Both earlier patches, approximation on all eligible layers |
 
-The archive reproduces historical statistics without the old project tree.
-The live driver uses the current standalone patch. Rebuilding the exact old
-executables would require the historical commits and their environments.
+In each `seconds` array the four values are `load`, `setup`, `quantize`
+and `export`, in that order. Historical timings include all four phases.
+Current timings cover only `quantize` (calibration and quantization).
+Both exclude the first run from warm medians. To rebuild the older code,
+use the [historical revisions](../docs/provenance.md) and their original
+environments.

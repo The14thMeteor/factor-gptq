@@ -1,16 +1,18 @@
 # Factor GPTQ
 
-[简体中文](README.zh-CN.md) · [Algorithm](docs/algorithm.md) · [Benchmarks](benchmarks/README.md) · [LLM Compressor](integrations/llmcompressor/README.md)
+[简体中文](README.zh-CN.md) · [Algorithm](docs/algorithm.md) · [Usage](docs/usage.md) · [Reproducing the benchmarks](benchmarks/README.md)
 
-Quantize a PyTorch linear layer to int4 from a stream of activations. For wide
-layers, Factor GPTQ replaces the dense input second moment with a Nyström
-factor and a diagonal correction. At width 9,728 and rank 128, this shrinks
-calibration statistics **from 361 MiB to 9.54 MiB** per layer. Actual peak memory
-also depends on weights, activations and the solver.
+Factor GPTQ quantizes `torch.nn.Linear` weights to INT4. To save memory
+during calibration, it combines a low-rank Nyström approximation of the
+layer Hessian with a correction that preserves its diagonal.
 
-## Try one layer
+Each `down_proj` layer in Qwen3-4B has 9,728 input features. With `rank=128`,
+the FP32 calibration statistics take 9.54 MiB per layer, down from 361 MiB
+for the full Hessian.
 
-Use Python 3.10+ with a suitable PyTorch build. Run these commands from the checkout.
+## Quick start
+
+Run the CPU example from the repository root with Python 3.10+ and PyTorch 2.5+.
 
 ```sh
 python -m pip install .
@@ -21,46 +23,51 @@ python examples/linear.py
 import torch
 from factor_gptq import quantize
 
+torch.manual_seed(7)
 layer = torch.nn.Linear(512, 64, bias=False)
-batches = (torch.randn(128, 512) for _ in range(8))
-q = quantize(layer.weight, batches, rank=32, seed=7)
+x = torch.randn(1024, 512)
+q = quantize(layer.weight, x, rank=32)
 
-print(q.packed.shape)                # [64, 256], uint8
-print(q.scales.shape)                # [64, 4], float32
+print(q.packed.shape)  # torch.Size([64, 256]), two weights per byte
 weight = q.dequantize(layer.weight.dtype)
 ```
 
-- Pass one tensor `[..., in_features]` or an iterable of batches. Select valid
-  tokens with `x[attention_mask.bool()]`. Computation uses FP32 on the weight
-  device. The input weights and global RNG state are preserved.
-- `rank=None` selects dense GPTQ. Widths at most `2 * rank + 1` stay dense
-  automatically. Defaults are rank 128, group and block sizes 128, damping
-  0.01, activation ordering on and projection seed 0.
-- The reference uses a fixed per-row, per-group scale of `absmax / 7`, signed
-  codes from −8 to 7, and the low nibble first. `q.used_rtn` flags a fallback
-  to nearest rounding. [Storage and edge cases](docs/usage.md).
-- For full model export, use the [native LLM Compressor integration](integrations/llmcompressor/README.md).
-  It reuses the project's solver, the host observer, block kernels and
-  compressed-tensors format. The standalone packed tensor is a reference
-  format for one layer.
+Replace `x` with the layer's input activations from your calibration set.
+Pass a tensor of shape `[..., in_features]` or an iterable of batches.
+`quantize` leaves the original weights unchanged.
 
-## Measure before deploying
+Set `rank=None` to use the full Hessian. Layers with `in_features <= 2 * rank + 1`
+use it automatically.
+
+## LLM Compressor integration
+
+[Patch LLM Compressor](integrations/llmcompressor/README.md) and run
+[compress.py](examples/compress.py) to export a full model in `compressed-tensors`
+format. The patch uses standard GPTQ by default. Low-rank calibration
+supports linear layers in a single process.
+
+## Benchmarks
+
+We quantized Qwen3-4B-Instruct-2507 with LLM Compressor on an RTX 5090
+(W4A16, group size 128). Of the 252 linear layers quantized, only the 36
+`down_proj` layers used the approximation (`rank=128`).
+
+| Method | Peak GPU memory during conversion | Calibration and quantization time |
+| --- | ---: | ---: |
+| Dense GPTQ | 9,502.6 MiB | 33.59 s |
+| Factor GPTQ | 8,452.5 MiB | 29.79 s |
+
+Times are medians of three runs after warm-up. Factor GPTQ was faster in two.
+
+The [perplexity test](docs/results.md) requires the one-sided 95% upper
+confidence bound on the relative increase over dense GPTQ to stay at or
+below 1%. Qwen3-4B, Qwen2.5-0.5B and SmolLM2-1.7B passed on both
+evaluation sets. Pythia-160m failed on both.
 
 ```sh
 python -m pip install ".[test,bench]"
 python -m pytest -q
-python benchmarks/linear.py --device cpu
-python benchmarks/replay.py
-python benchmarks/replay.py --historical
+python benchmarks/linear.py --device cpu   # Benchmark one layer
+python benchmarks/replay.py                # Recompute results for all four models
+python benchmarks/replay.py --historical   # Earlier five-GPU runs with writeback optimization
 ```
-
-The first replay recomputes the current four-model results. The second
-rebuilds the historical five-GPU table and quality checks. Neither requires
-a GPU. On Qwen3-4B, the standalone patch reduced peak allocated memory
-from **9,502.6 to 8,452.5 MiB** on an RTX 5090. For rank 128 on wide MLP
-projections, three of four models met the 1% perplexity criterion. Pythia-160m
-missed it on both panels. Applying the approximation to every layer also
-missed it on Qwen2.5-0.5B. These are offline conversion experiments. They
-do not establish an inference speedup.
-
-[Reproduce a full conversion](benchmarks/README.md) · [Results and limitations](docs/results.md) · [Provenance](docs/provenance.md)
