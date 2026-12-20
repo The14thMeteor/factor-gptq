@@ -131,5 +131,8 @@ def test_bad_inputs():
     for rank in (None, 2):
         with pytest.raises(ValueError, match="non-finite"):
             quantize(w, w * torch.nan, rank=rank)
-    with pytest.raises(ValueError, match="non-finite"):
-        quantize(w * torch.inf, w)
+    for value in (torch.inf, torch.nan):
+        invalid = w.clone()
+        invalid[0, -1] = value
+        with pytest.raises(ValueError, match="non-finite weights"):
+            quantize(invalid, w, group_size=8)

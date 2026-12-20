@@ -2,6 +2,7 @@
 
 import argparse
 import hashlib
+import inspect
 import json
 import platform
 import statistics
@@ -17,6 +18,9 @@ from factor_gptq.factor import effective_rank
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
+    p.add_argument(
+        "--weight-dtype", choices=["float32", "bfloat16", "float16"], default="float32"
+    )
     p.add_argument("--width", type=int, default=1024)
     p.add_argument("--rows", type=int, default=128)
     p.add_argument("--rank", type=int, default=64)
@@ -38,24 +42,28 @@ def main():
         return torch.randn(*shape, generator=rng, dtype=torch.float32)
 
     # Generate on CPU so both devices see the same weights and activations.
-    weight = normal(args.rows, n).to(args.device)
+    weight = normal(args.rows, n).to(
+        args.device, dtype=getattr(torch, args.weight_dtype)
+    )
     basis = normal(32, n) / 32**0.5
 
     def sample(count):
         return (normal(count, 32) @ basis + 0.25 * normal(count, n)).to(args.device)
 
     train, test = sample(512), sample(256)
-    target = test @ weight.T
+    target = test @ weight.float().T
 
     def error(w):
         return ((test @ w.T - target).square().sum() / target.square().sum()).item()
 
+    source = Path(inspect.getfile(effective_rank)).parent
     info = dict(
         torch=torch.__version__,
         python=platform.python_version(),
         platform=platform.system(),
         gpu=torch.cuda.get_device_name() if cuda else None,
         dtype="float32",
+        weight_dtype=args.weight_dtype,
         threads=4,
         width=n,
         rows=args.rows,
@@ -68,6 +76,10 @@ def main():
         block_size=128,
         damping=0.01,
         script_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+        code={
+            f: hashlib.sha256((source / f).read_bytes()).hexdigest()
+            for f in ("quantize.py", "factor.py")
+        },
     )
     variants = {"dense": None, "factor": rank}
     samples = {label: [] for label in variants}
@@ -110,6 +122,10 @@ def main():
             stable=len({r["sha256"] for r in runs}) == 1,
             any_rtn=any(r["used_rtn"] for r in runs),
         )
+        if cuda:
+            report["summary"][label]["extra_cuda_peak_bytes"] = max(
+                r["extra_cuda_peak_bytes"] for r in runs
+            )
     print(json.dumps(report["summary"], indent=2))
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)

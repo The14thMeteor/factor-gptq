@@ -149,22 +149,28 @@ def quantize(
     rows, width = weight.shape
     device = weight.device
     with torch.autocast(device.type, enabled=False):
-        w = weight.float()
-        if not w.isfinite().all():
-            raise ValueError("non-finite weights")
-        h = _collect(inputs, width, effective_rank(width, rank), seed, device)
         size = min(group_size, width)
-        padded = F.pad(w, (0, -width % size))
-        scales = padded.view(rows, -1, size).abs().amax(-1).div_(7)
-        scales.masked_fill_(scales == 0, 1)
+        pad = -width % size
+        padded = F.pad(weight, (0, pad)) if pad else weight
+        # Reduce max(abs(w)) without materializing the absolute values.
+        scales = torch.linalg.vector_norm(
+            padded.view(rows, -1, size).float(), ord=math.inf, dim=-1
+        ).div_(7)
         del padded
-        diagonal = h.full_diagonal() if isinstance(h, FactorHessian) else h.diagonal()
-        perm = (
-            diagonal.argsort(descending=True)
-            if act_order
-            else torch.arange(width, device=device)
-        )
-        w = w.index_select(1, perm).unsqueeze(0)
+        if not scales.isfinite().all():
+            raise ValueError("non-finite weights")
+        scales.masked_fill_(scales == 0, 1)
+
+        h = _collect(inputs, width, effective_rank(width, rank), seed, device)
+        if act_order:
+            diagonal = (
+                h.full_diagonal() if isinstance(h, FactorHessian) else h.diagonal()
+            )
+            perm = diagonal.argsort(descending=True)
+            del diagonal  # A view would keep the unpermuted dense Hessian alive.
+        else:
+            perm = torch.arange(width, device=device)
+        w = weight.index_select(1, perm).float().unsqueeze(0)
         codes = torch.empty((rows, width), device=device, dtype=torch.int8)
         update = partial(_round_block, scales=scales, groups=perm // size, codes=codes)
         if isinstance(h, FactorHessian):
@@ -174,6 +180,7 @@ def quantize(
         else:
             h = h.index_select(0, perm).index_select(1, perm)
             used_rtn = _dense_solve(w, h, block_size, damping, update)
+        del w, h, update
         codes = codes.index_select(1, perm.argsort()).to(torch.uint8)
         if width % 2:
             codes = F.pad(codes, (0, 1))
