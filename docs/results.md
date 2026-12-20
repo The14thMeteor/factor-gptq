@@ -151,6 +151,143 @@ at 3,072 MiB. All seven files from each successful export matched the
 uncapped export for the same text. We did not score these additional
 exports.
 
+## RTX 3080
+
+We quantized and scored Qwen2.5-7B on a 10 GB RTX 3080 with as little
+as **3,070 MiB free** at launch.
+A second process held a CUDA allocation from before model loading until
+after scoring. The card had 9,876 MiB free before that allocation.
+This tests a memory budget on Ampere. A physical 4 GB card may have
+different driver overhead and BF16 support.
+
+We calibrated on 32 windows of 256 tokens. With `--low-vram`,
+`--offload-eval` and `--factor-only`, the benchmark packed all 196
+target layers without falling back to round-to-nearest. It wrote the
+checkpoint, verified the tensor hashes in a fresh process and scored
+all 73,608 predictions from 120 windows. We used the factor patch alone
+and the default PyTorch allocator.
+
+| Free at launch | Phase | PyTorch allocated | PyTorch reserved | Additional GPU memory | Peak worker RSS |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| [4,094 MiB](../results/2026-12-21/factor-4096.json.gz) | Load through export | 2,180.8 MiB | 2,894 MiB | 3,207.1 MiB | 13.19 GiB |
+| 4,094 MiB | Reload and score | 1,441.4 MiB | 1,992 MiB | 2,285.1 MiB | 19.91 GiB |
+| [3,070 MiB](../results/2026-12-21/factor-3072.json.gz) | Load through export | 1,590.2 MiB | 2,366 MiB | 2,679.1 MiB | 13.19 GiB |
+| 3,070 MiB | Reload and score | 1,441.4 MiB | 1,992 MiB | 2,285.1 MiB | 19.85 GiB |
+
+We sampled device-wide free memory with NVML about every 20 ms.
+The additional GPU memory is the largest observed drop from the initial
+free memory. Samples can miss short peaks. The scoring worker resets
+PyTorch's peak counters after reload. NVML also covers the reload.
+The Linux instance had a 40 GiB host memory limit.
+
+With 3,070 MiB free, the benchmark took 176.35 s from launch to exit.
+Loading through export took 46.07 s. Scoring took 42.49 s after reload.
+The remaining time includes input verification, worker startup, checkpoint
+hashing and reload. The run made 960 subgraph calls for calibration,
+960 for propagation and 3,600 for scoring.
+
+With 4,094 MiB available, dense GPTQ ran out of memory in the
+first decoder block. During calibration, the matrix product for
+`down_proj` needed a 1.34 GiB temporary and only 1.30 GiB was free.
+This result applies to the [pinned implementation](../integrations/llmcompressor/README.md)
+and its default batching.
+
+With [the full card available](../results/2026-12-21/paired-full.json.gz),
+both methods finished. The sampled conversion peaks were 8,762 MiB
+for dense GPTQ and 4,250 MiB for Factor GPTQ. The automatic batch
+planner grouped `gate_proj` and `up_proj` together in all 28 blocks
+with the full card available, in one block with 4,094 MiB free and in
+none with 3,070 MiB free. All seven exported files and all 73,608 token
+losses matched across the three Factor GPTQ runs.
+
+We repeated the [full-card comparison](../results/2026-12-21/paired-warm.json.gz)
+with one cold and three warm conversions per method, alternating the order.
+The table gives medians and ranges for the three warm conversions.
+Calibration and quantization took 56.6% less time with Factor GPTQ.
+
+| Phase | Dense GPTQ | Factor GPTQ |
+| --- | ---: | ---: |
+| Calibration and quantization | 94.26 s (93.86–94.39) | 40.95 s (40.93–41.17) |
+| Load through export | 98.60 s (98.19–99.06) | 45.72 s (44.75–45.85) |
+
+Both timings exclude checkpoint verification, reload and scoring.
+Peak GPU allocation in each warm conversion was 6,728.6 MiB for dense
+GPTQ and 2,181.8 MiB for Factor GPTQ.
+
+| WikiText-2 panel | Dense PPL | Factor PPL | Ratio | One-sided 95% upper bound |
+| --- | ---: | ---: | ---: | ---: |
+| Official | 8.25649 | 8.21003 | 0.99437 | 0.99814 |
+| Reserved | 9.15440 | 9.04876 | 0.98846 | 0.99188 |
+
+The RTX 3080 and RTX 5090 produced different quantized tensors.
+Each [paired comparison](#perplexity) uses a dense baseline from
+the same GPU.
+
+### Writeback and the output layer
+
+We repeated the conversion with the separate [writeback
+patch](#writeback-optimization). It reduced peak allocation, but the
+allocator retained more memory. The sampled device peak rose in both
+cases. All runs used the same checkpoint and calibration windows.
+
+| Free at launch | Change to Factor GPTQ | PyTorch allocated | PyTorch reserved | Additional GPU memory |
+| ---: | --- | ---: | ---: | ---: |
+| 4,094 MiB | [Writeback](../results/2026-12-21/writeback-4096.json.gz) | 1,629.4 MiB | 3,452 MiB | 3,765.1 MiB |
+| 3,070 MiB | [Writeback](../results/2026-12-21/writeback-3072.json.gz) | 1,315.1 MiB | 2,676 MiB | 2,989.1 MiB |
+| 3,070 MiB | [Writeback and output layer on CPU during calibration](../results/2026-12-21/head-3072.json.gz) | 1,315.1 MiB | 1,636 MiB | 1,949.1 MiB |
+
+The last row is an exploratory check. During calibration, LLM Compressor
+uses a [shape-only forward pass](https://github.com/vllm-project/llm-compressor/blob/6bb3b356bc3e71237e5aa63653a4122aba69d22d/src/llmcompressor/utils/helpers.py#L221-L251)
+for the output projection. Our recipe leaves this layer unquantized.
+Keeping its 152,064 × 3,584 BF16 weight on CPU saved 1,040 MiB at the
+sampled peak. Scoring still used the output layer on GPU and peaked at
+2,285.1 MiB.
+
+We [repeated the change](../results/2026-12-21/head-full.json.gz) on the
+unrestricted card without the writeback patch. The sampled conversion
+peak fell by the same amount, from 4,250 to 3,210 MiB. Peak PyTorch
+allocation stayed at 2,181.8 MiB. Both output-layer experiments preserved
+all seven files and every token loss. We have only tested this change
+with an untied, unquantized output projection.
+
+![Sampled memory during conversion with writeback. Keeping the output layer on CPU removes the 1,040 MiB increase at 47 seconds.](../results/2026-12-21/output-head.svg)
+
+### Variable-length calibration
+
+We also ran the [export example](../examples/compress.py) on 32 lines
+of text, each 247–256 tokens long. Both memory budgets worked without
+the writeback patch. The two exports had different weights. We reloaded
+each with 3,070 MiB free and scored the same 120 windows.
+
+| Free at export | Additional GPU memory | Official PPL | Reserved PPL |
+| ---: | ---: | ---: | ---: |
+| 4,094 MiB | 3,491.1 MiB | 8.23875 | 9.09869 |
+| 3,070 MiB | 2,693.1 MiB | 8.23056 | 9.09461 |
+
+Perplexity differed by less than 0.1% on each panel, even though
+73,604 of 73,608 token losses changed. Both exports used the same text.
+Its token IDs differ from the fixed windows used above.
+
+LLM Compressor [groups compatible modules](https://github.com/vllm-project/llm-compressor/blob/6bb3b356bc3e71237e5aa63653a4122aba69d22d/src/llmcompressor/modifiers/gptq/helpers.py)
+according to available memory. It quantized `k_proj` and `v_proj` together
+in 28 blocks with 4,094 MiB free and in four blocks with 3,070 MiB free.
+The first difference was in `model.layers.17.self_attn.v_proj`.
+Only 18 of its 1,835,008 four-bit weights changed. All seven projections
+in each of the next ten blocks had different packed weights.
+
+With 4,094 MiB free, splitting just that K/V pair reproduced the change
+in `v_proj`, a layer that uses dense GPTQ. Later layers still differed.
+Replaying all 191 batches from the 3,070 MiB run reproduced all seven
+exported files. This isolates the effect of module grouping on this example.
+
+For a simpler control we set `batched_quantization=1` at both budgets.
+The files matched across budgets. The weights also matched the original
+3,070 MiB run. Only `recipe.yaml` differed from that run. The
+[export example](../integrations/llmcompressor/README.md#module-batching)
+exposes this setting as `--one-module-at-a-time`.
+
+[Reproduction commands and memory traces](../results/2026-12-21/README.md)
+
 ## Original GPU-resident benchmark
 
 Both methods used [LLM Compressor](../integrations/llmcompressor/README.md)

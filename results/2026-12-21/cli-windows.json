@@ -1,0 +1,131 @@
+{
+  "model": "qwen25-7b",
+  "revision": "d149729398750b98c0af14eb82c78cfe92750796",
+  "upstream": "6bb3b356bc3e71237e5aa63653a4122aba69d22d",
+  "writeback_commit": "38e2bdc6096f5948ed839f1f31e98642645cbad1",
+  "low_vram": true,
+  "calibration_text_sha256": "00fd0062ebb9495ba719c5592761baedc06379a3f988f36485b7e35f82fe2c18",
+  "hardware": {
+    "os": "Windows",
+    "gpu": "NVIDIA GeForce RTX 5090",
+    "driver": "617.14",
+    "cuda": "13.0",
+    "torch": "2.12.1+cu130",
+    "python": "3.12.14",
+    "triton-windows": "3.7.1.post27"
+  },
+  "installations": {
+    "factor": {
+      "code": {
+        "base.py": "cad2e8e98106197b514e31a3f532654d0079bb0c9370cf2328adccaf1ed28883",
+        "factor.py": "a49bb7b25461ae15c49b898f8e680d8e272c9b30250f5b52146a6d8674b97fde",
+        "gptq_quantize.py": "f5bf7e2b5e79371aa624beb63174ec5a083d5e5b18d0d23db296aad65fdae506",
+        "helpers.py": "aa04f72c92e95097b422fa90fb25b2985f0c2012eb08bce9608755f67de53aa2",
+        "__init__.py": "716e72b5d6ddbbc7e2b499cdcdb1f7fd5e5c163b06dc0c26ff8bc027baa754c3"
+      },
+      "checks": {
+        "default": {
+          "example_sha256": "d385a5527b91a6d278ee1667095be488c01c7d10acf653d47d1cf26583136f48",
+          "export_wall_s": 51.84399999999732,
+          "module_batches": 112,
+          "packed": 196,
+          "files": {
+            "chat_template.jinja": "7215110d1460d6dfdb8ed5bbc3f18b1772cc270404795c331bc0adc266a75008",
+            "config.json": "779f5dc8e750205b75e560ef233f36ec39075602f1de7c74a5dec956498cf9b7",
+            "generation_config.json": "8c970692323e3ea0e9b8b0a4dca79388d31226e41f83c9fd6014804280ebf6e8",
+            "model.safetensors": "8fc6c5e36faa3358e59fefc667f54195a4666bccd181ec05ee7631382fe4532b",
+            "recipe.yaml": "40a0b6673e4e7d9fd01b403e1fe36d3e205f36544fb6ab55a845ea6254a93483",
+            "tokenizer.json": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+            "tokenizer_config.json": "c91efca15ceff6e9ee9424db58a6f59cd41294e550a86cbd07e3c1fb500b34f9"
+          }
+        },
+        "batched_quantization=1": {
+          "example_sha256": "a53075992c16f710f10412539b2652da94e5c5506a5ccf1f7405e58bf40ffe84",
+          "export_wall_s": 50.48399999999674,
+          "module_batches": 196,
+          "packed": 196,
+          "files": {
+            "chat_template.jinja": "7215110d1460d6dfdb8ed5bbc3f18b1772cc270404795c331bc0adc266a75008",
+            "config.json": "779f5dc8e750205b75e560ef233f36ec39075602f1de7c74a5dec956498cf9b7",
+            "generation_config.json": "8c970692323e3ea0e9b8b0a4dca79388d31226e41f83c9fd6014804280ebf6e8",
+            "model.safetensors": "1b1324b4953c02d3cfa350c87490a22f17081c876c62aa052ff6f556b921cd46",
+            "recipe.yaml": "69094e12b00bee10206bf25f673c96573191c0a42be49473a7040482ff322781",
+            "tokenizer.json": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+            "tokenizer_config.json": "c91efca15ceff6e9ee9424db58a6f59cd41294e550a86cbd07e3c1fb500b34f9"
+          }
+        },
+        "--one-module-at-a-time": {
+          "example_sha256": "d385a5527b91a6d278ee1667095be488c01c7d10acf653d47d1cf26583136f48",
+          "export_wall_s": 50.375,
+          "module_batches": 196,
+          "packed": 196,
+          "files": {
+            "chat_template.jinja": "7215110d1460d6dfdb8ed5bbc3f18b1772cc270404795c331bc0adc266a75008",
+            "config.json": "779f5dc8e750205b75e560ef233f36ec39075602f1de7c74a5dec956498cf9b7",
+            "generation_config.json": "8c970692323e3ea0e9b8b0a4dca79388d31226e41f83c9fd6014804280ebf6e8",
+            "model.safetensors": "1b1324b4953c02d3cfa350c87490a22f17081c876c62aa052ff6f556b921cd46",
+            "recipe.yaml": "69094e12b00bee10206bf25f673c96573191c0a42be49473a7040482ff322781",
+            "tokenizer.json": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+            "tokenizer_config.json": "c91efca15ceff6e9ee9424db58a6f59cd41294e550a86cbd07e3c1fb500b34f9"
+          }
+        }
+      }
+    },
+    "factor_writeback": {
+      "code": {
+        "base.py": "32c467f05b580d37d888660c9515af7d18a17f5d674953425191cd79a58963f2",
+        "factor.py": "1d565863159cf6aaf1748fd517657c2ce69145eec4165b33e174a1862cccaf86",
+        "gptq_quantize.py": "d5650c98744816879879aa9a8a562472afc43ee180e2e45007258846f3966473",
+        "helpers.py": "aa04f72c92e95097b422fa90fb25b2985f0c2012eb08bce9608755f67de53aa2",
+        "__init__.py": "716e72b5d6ddbbc7e2b499cdcdb1f7fd5e5c163b06dc0c26ff8bc027baa754c3"
+      },
+      "checks": {
+        "default": {
+          "example_sha256": "d385a5527b91a6d278ee1667095be488c01c7d10acf653d47d1cf26583136f48",
+          "export_wall_s": 54.95300000000134,
+          "module_batches": 112,
+          "packed": 196,
+          "files": {
+            "chat_template.jinja": "7215110d1460d6dfdb8ed5bbc3f18b1772cc270404795c331bc0adc266a75008",
+            "config.json": "779f5dc8e750205b75e560ef233f36ec39075602f1de7c74a5dec956498cf9b7",
+            "generation_config.json": "8c970692323e3ea0e9b8b0a4dca79388d31226e41f83c9fd6014804280ebf6e8",
+            "model.safetensors": "8fc6c5e36faa3358e59fefc667f54195a4666bccd181ec05ee7631382fe4532b",
+            "recipe.yaml": "40a0b6673e4e7d9fd01b403e1fe36d3e205f36544fb6ab55a845ea6254a93483",
+            "tokenizer.json": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+            "tokenizer_config.json": "c91efca15ceff6e9ee9424db58a6f59cd41294e550a86cbd07e3c1fb500b34f9"
+          }
+        },
+        "batched_quantization=1": {
+          "example_sha256": "a53075992c16f710f10412539b2652da94e5c5506a5ccf1f7405e58bf40ffe84",
+          "export_wall_s": 52.6559999999954,
+          "module_batches": 196,
+          "packed": 196,
+          "files": {
+            "chat_template.jinja": "7215110d1460d6dfdb8ed5bbc3f18b1772cc270404795c331bc0adc266a75008",
+            "config.json": "779f5dc8e750205b75e560ef233f36ec39075602f1de7c74a5dec956498cf9b7",
+            "generation_config.json": "8c970692323e3ea0e9b8b0a4dca79388d31226e41f83c9fd6014804280ebf6e8",
+            "model.safetensors": "1b1324b4953c02d3cfa350c87490a22f17081c876c62aa052ff6f556b921cd46",
+            "recipe.yaml": "69094e12b00bee10206bf25f673c96573191c0a42be49473a7040482ff322781",
+            "tokenizer.json": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+            "tokenizer_config.json": "c91efca15ceff6e9ee9424db58a6f59cd41294e550a86cbd07e3c1fb500b34f9"
+          }
+        },
+        "--one-module-at-a-time": {
+          "example_sha256": "d385a5527b91a6d278ee1667095be488c01c7d10acf653d47d1cf26583136f48",
+          "export_wall_s": 52.82800000000134,
+          "module_batches": 196,
+          "packed": 196,
+          "files": {
+            "chat_template.jinja": "7215110d1460d6dfdb8ed5bbc3f18b1772cc270404795c331bc0adc266a75008",
+            "config.json": "779f5dc8e750205b75e560ef233f36ec39075602f1de7c74a5dec956498cf9b7",
+            "generation_config.json": "8c970692323e3ea0e9b8b0a4dca79388d31226e41f83c9fd6014804280ebf6e8",
+            "model.safetensors": "1b1324b4953c02d3cfa350c87490a22f17081c876c62aa052ff6f556b921cd46",
+            "recipe.yaml": "69094e12b00bee10206bf25f673c96573191c0a42be49473a7040482ff322781",
+            "tokenizer.json": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+            "tokenizer_config.json": "c91efca15ceff6e9ee9424db58a6f59cd41294e550a86cbd07e3c1fb500b34f9"
+          }
+        }
+      }
+    }
+  }
+}

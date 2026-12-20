@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 808 364" role="img" aria-labelledby="title desc">
+<title id="title">Additional GPU memory during Qwen2.5-7B conversion on an RTX 3080</title>
+<desc id="desc">Both runs use Factor GPTQ with the writeback patch and 3,070 MiB free at launch. The default placement reaches 2,989 MiB at 47 seconds. Keeping the ignored output layer on CPU holds the peak at 1,949 MiB.</desc>
+<rect width="808" height="364" fill="#ffffff"/>
+<g font-family="Arial, sans-serif" fill="#243b53" font-size="15">
+<text x="22" y="29" font-size="19" font-weight="bold">GPU memory during Qwen2.5-7B conversion</text>
+<text x="22" y="54">MiB above the initial reading</text>
+<g fill="#465e74">
+<path d="M75 296h700" stroke="#d5dde6"/><text x="61" y="301" text-anchor="end">0</text>
+<path d="M75 226h700" stroke="#d5dde6"/><text x="61" y="231" text-anchor="end">1,000</text>
+<path d="M75 156h700" stroke="#d5dde6"/><text x="61" y="161" text-anchor="end">2,000</text>
+<path d="M75 86h700" stroke="#d5dde6"/><text x="61" y="91" text-anchor="end">3,000</text>
+<text x="75" y="321" text-anchor="middle">0</text>
+<text x="175" y="321" text-anchor="middle">10</text>
+<text x="275" y="321" text-anchor="middle">20</text>
+<text x="375" y="321" text-anchor="middle">30</text>
+<text x="475" y="321" text-anchor="middle">40</text>
+<text x="575" y="321" text-anchor="middle">50</text>
+<text x="675" y="321" text-anchor="middle">60</text>
+<text x="775" y="321" text-anchor="middle">70</text>
+<text x="425" y="349" text-anchor="middle">Time since the conversion worker started (s)</text>
+</g>
+<g fill="none" stroke-width="3" stroke-linejoin="round">
+<path stroke="#1657ab" d="M75 296H130.26V295.01H130.48V294.98H130.69V294.96H130.90V294.52H131.10V280.52H143.56V277.86H143.76V277.72H143.96V277.58H152.95V277.30H153.76V204.50H155.17V201.56H157.39V201.42H168.25V199.88H168.85V199.18H169.05V199.04H169.26V198.90H169.46V198.76H171.07V198.62H172.30V197.22H195.65V197.08H196.25V178.88H200.07V178.04H200.27V177.90H206.71V177.76H215.95V159.56H546.09V86.76H735.69V87.60H742.34V88.02H744.35V296.00H744.35"/>
+<path stroke="#b5430c" stroke-dasharray="8 5" d="M75 296H131.12V295.01H131.35V294.98H131.55V294.96H131.76V294.24H131.96V280.52H144.43V277.86H144.63V277.72H144.83V277.58H153.85V277.30H154.46V204.50H156.09V201.56H158.32V201.42H169.20V199.88H170.01V199.18H170.21V199.04H170.41V198.90H170.62V198.76H172.02V198.62H173.43V197.22H197.20V197.08H197.80V178.88H201.62V178.04H201.83V177.90H208.26V177.76H217.74V159.56H727.69V160.40H733.94V160.82H735.95V296.00H735.95"/>
+<path stroke="#1657ab" d="M472 26h34"/>
+<path stroke="#b5430c" stroke-dasharray="8 5" d="M472 50h34"/>
+</g>
+<text x="516" y="31" fill="#1657ab">Default placement</text>
+<text x="516" y="55" fill="#a13c0c">Output layer on CPU</text>
+<text x="641" y="78" font-weight="bold" text-anchor="middle" fill="#1657ab">2,989</text>
+<text x="640" y="182" font-weight="bold" text-anchor="middle" fill="#a13c0c">1,949</text>
+<path d="M567 94h10m-5 0v59m-5 0h10" stroke="#465e74" stroke-width="1.6" fill="none"/>
+<text x="585" y="129" font-weight="bold">1,040 MiB</text>
+</g>
+</svg>

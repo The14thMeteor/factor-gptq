@@ -134,7 +134,11 @@ python benchmarks/model.py qwen25-7b --download --low-vram --offload-eval --fact
 python benchmarks/replay.py runs/qwen7b-factor/report.json
 ```
 
-To check this option, rescore each of the ten original CPU-offloaded
+For a 7B run with limited free GPU memory, see the [RTX 3080
+measurements](../results/2026-12-21/README.md). The memory monitor
+records device-wide usage throughout conversion and scoring.
+
+To check `--offload-eval`, rescore each of the ten original CPU-offloaded
 exports in a fresh process on the same RTX 5090. Use the original
 `inputs.json` and `cold.json` files and a 4 GiB allocator limit. Keep
 SDPA, BF16, one article per subgraph call and the original order.

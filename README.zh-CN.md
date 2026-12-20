@@ -61,6 +61,18 @@ python examples/compress.py ./Qwen2.5-7B ./calibration.txt --low-vram --out runs
 
 评测困惑度时，`benchmarks/model.py` 默认将整个模型加载到 GPU。加上 [`--offload-eval`](benchmarks/README.md#scoring-with-cpu-offload) 后，脚本逐层加载权重。以 Factor GPTQ 导出的 7B 模型为例，评测时的显存分配峰值从 15.81 GiB 降至 1.43 GiB，耗时从 14.16 秒增加到 34.39 秒。
 
+在 [RTX 3080 10 GB](docs/results.md#rtx-3080) 上按需加载 Qwen2.5-7B，常规 GPTQ 的校准和量化耗时为 94.26 秒，Factor GPTQ 为 40.95 秒。我们用另一个进程占用部分显存，只留 **3,070 MiB**。Factor GPTQ 仍能完成量化和导出，重新加载后跑完了全部 120 个评测窗口。评测进程最多占用 19.85 GiB 系统内存。
+
+用 32 条等长样本校准时（每条 256 个 token），导出的 7 个文件和 73,608 个预测位置的损失都与显存充足时一致。
+
+换用[长度不一的文本](docs/results.md#variable-length-calibration)后，LLM Compressor 根据剩余显存调整了分批方式，导出的权重也随之变化。给 `examples/compress.py` 加上 `--one-module-at-a-time`，每次只量化一个模块，剩余显存为 3,070 和 4,094 MiB 时导出的文件就完全一致了。
+
+运行基准测试时，可以用 `--factor-only` 跳过常规 GPTQ 对照。
+
+```sh
+python benchmarks/model.py qwen25-7b --download --low-vram --offload-eval --factor-only --out runs/qwen7b-factor
+```
+
 [困惑度评测](docs/results.md#perplexity)以常规 GPTQ 为基准，要求困惑度相对增幅的单侧 95% 置信上限不超过 1%。Qwen2.5-7B、Qwen3-4B、Qwen2.5-0.5B 和 SmolLM2-1.7B 通过了两组测试，Pythia-160m 两组都未通过。
 
 ```sh

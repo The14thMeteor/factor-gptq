@@ -88,6 +88,24 @@ it loads one block at a time. On the same 7B Factor GPTQ checkpoint, peak
 allocation during scoring fell from 15.81 GiB to 1.43 GiB. Scoring time
 increased from 14.16 s to 34.39 s.
 
+On a [10 GB RTX 3080](docs/results.md#rtx-3080), calibration and quantization
+took 94.26 s for dense GPTQ and 40.95 s for Factor GPTQ with CPU offload.
+With a second process leaving only **3,070 MiB free**, Factor GPTQ
+quantized Qwen2.5-7B, exported it, reloaded it and scored all 120 windows.
+The scoring process used up to 19.85 GiB of host memory.
+
+With 32 calibration windows of 256 tokens, the files and per-token losses
+matched the unrestricted run. With [variable-length text](docs/results.md#variable-length-calibration),
+automatic batching produced different weights at 3,070 and 4,094 MiB.
+Quantizing one module at a time gave identical files at both budgets.
+Use `--one-module-at-a-time` in `examples/compress.py` for this setting.
+
+Use `--factor-only` to skip the dense baseline on smaller GPUs.
+
+```sh
+python benchmarks/model.py qwen25-7b --download --low-vram --offload-eval --factor-only --out runs/qwen7b-factor
+```
+
 The [perplexity test](docs/results.md#perplexity) requires the one-sided 95% upper
 confidence bound on the relative increase over dense GPTQ to stay at or
 below 1%. Qwen2.5-7B, Qwen3-4B, Qwen2.5-0.5B and SmolLM2-1.7B passed on both

@@ -67,11 +67,24 @@ python examples/compress.py ./Qwen2.5-7B ./calibration.txt --low-vram --allocato
 ```
 
 The CUDA context and other allocations can take the process above this
-limit. A lower cap can cause an out-of-memory error. On our 7B model,
-3 GiB worked for fixed-length calibration windows. With
-[variable-length inputs](../../docs/results.md#dedicated-gpu-memory-on-windows),
-the 3 GiB run needed the [writeback patch](#optional-writeback-patch).
+limit. A lower cap can cause an out-of-memory error. On an RTX 5090
+under Windows, a 3 GiB cap worked for fixed-length calibration windows.
+With [variable-length inputs](../../docs/results.md#dedicated-gpu-memory-on-windows),
+the same cap required the [writeback patch](#optional-writeback-patch).
 By default, the script leaves the allocator unchanged.
+
+### Module batching
+
+LLM Compressor decides which modules to quantize together based on
+free GPU memory. This can change the rounded weights even with the same
+seed and input. To quantize one module at a time, pass
+`--one-module-at-a-time` to `examples/compress.py` or set
+`batched_quantization=1` in `GPTQModifier`.
+
+On a [10 GB RTX 3080](../../docs/results.md#variable-length-calibration),
+this setting gave identical exports with 3,070 and 4,094 MiB free.
+It leaves the calibration samples, GPTQ block size and weight group
+size unchanged. Results can still vary across GPU architectures.
 
 ### Optional writeback patch
 

@@ -22,6 +22,11 @@ def main():
         "--low-vram", action="store_true", help="keep inactive weights on CPU"
     )
     p.add_argument(
+        "--one-module-at-a-time",
+        action="store_true",
+        help="quantize modules individually regardless of free GPU memory",
+    )
+    p.add_argument(
         "--allocator-limit-mib",
         type=int,
         metavar="MIB",
@@ -95,6 +100,8 @@ def main():
         options = dict(
             hessian_rank=args.rank, hessian_min_width=width, hessian_seed=20261127
         )
+    if args.one_module_at_a_time:
+        options["batched_quantization"] = 1
     modifier = GPTQModifier(
         targets="Linear", ignore=[names[head]], scheme="W4A16", **options
     )
