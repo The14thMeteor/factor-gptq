@@ -206,22 +206,40 @@ scales with its own observer.
 
 ### Wider layers
 
-We also varied the input width with 2,560 output rows, FP32 weights and
-`rank=128`. Each model input and weight tensor was already on the GPU at
-the start of the measurement. The table gives the maximum additional
-allocation over four runs, including warm-up. All four runs produced the
-same packed weights and scales for each method and width.
+The [single-layer runs](../results/2026-12-20/layers.json.gz) used 2,560
+output rows and `rank=128`. We measured additional GPU allocation above
+the weights and activations already on the device. Each cell gives the
+maximum over four runs, including warm-up.
 
-| Input width | Dense GPTQ | Factor GPTQ | Difference | Relative squared error, dense / factor |
-| --- | ---: | ---: | ---: | ---: |
-| [9,728](../results/2026-12-20/linear-9728.json) | 2,292.9 MiB | 196.5 MiB | 2.05 GiB | 0.001048 / 0.000904 |
-| [16,384](../results/2026-12-20/linear-16384.json) | 6,345.5 MiB | 329.3 MiB | 5.88 GiB | 0.000986 / 0.000890 |
-| [24,576](../results/2026-12-20/linear-24576.json) | 14,126.3 MiB | 494.0 MiB | 13.31 GiB | 0.000943 / 0.000875 |
+| Input width | Weight dtype | Dense GPTQ | Factor GPTQ | Difference | Relative squared error, dense / factor |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 9,728 | BF16 | 1,206.7 MiB | 149.7 MiB | 1.03 GiB | 0.001046 / 0.000905 |
+| 9,728 | FP32 | 1,205.7 MiB | 148.7 MiB | 1.03 GiB | 0.001048 / 0.000904 |
+| 16,384 | FP32 | 3,273.5 MiB | 247.1 MiB | 2.96 GiB | 0.000986 / 0.000890 |
+| 24,576 | FP32 | 7,214.3 MiB | 367.8 MiB | 6.69 GiB | 0.000943 / 0.000875 |
 
-The dense PyTorch solver holds several square matrices during Cholesky
-factorization and inversion. The synthetic inputs share a 32-dimensional
-basis, which favors a low-rank approximation. Use the full-model tests
-above to assess perplexity and LLM Compressor memory use.
+Commit `e8d149b` reduces temporary copies when computing group scales
+and packing weights. For the BF16 layer, peak allocation with Factor GPTQ
+fell from 292.5 to 149.7 MiB. Dense GPTQ now releases the original
+Hessian after reordering its columns and rows.
+
+The final dense solver (`c008600`) also reuses the reordered matrix
+for both Cholesky factorizations and the inverse. Reusing a row-major
+matrix changed 1,304 packed bytes at width 9,728 in a separate random
+test. Keeping the column-major layout of the original Cholesky factors
+reproduced the original bytes. In the table above, both methods matched
+their respective packed weights and scales from `879c7fc` on every run.
+
+At width 9,728, separate BF16 runs of Factor GPTQ took 1.36 s before
+`e8d149b` and 1.62 s after it, using warm medians. To check that difference,
+we alternated the two versions in one process for ten pairs per case
+after a warm-up pair. Median Factor GPTQ times were 1.348 and 1.358 s
+for BF16, and 1.808 and 1.818 s for FP32. The timing ranges overlapped
+in both cases.
+
+The synthetic inputs share a 32-dimensional basis, which favors a
+low-rank approximation. Use the full-model tests above to assess
+perplexity and LLM Compressor memory use.
 
 ## Earlier GPU benchmarks
 

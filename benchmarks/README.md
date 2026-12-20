@@ -53,7 +53,9 @@ $$
 
 Each GPTQ method runs once to warm up, then three times to measure
 calibration, quantization and packing. CUDA memory is the peak increase
-over the allocation at the start of each run. See `--help` for options.
+over the allocation at the start of each run. Use `--weight-dtype` to
+change how the input weights are stored. Calibration and error
+measurements use FP32.
 
 For the [width comparison](../docs/results.md#wider-layers), run once at each
 width (9728, 16384 and 24576), using a separate output file. The reported
@@ -61,7 +63,14 @@ peak is the maximum `extra_cuda_peak_bytes` in each method's `runs` array.
 
 ```sh
 python benchmarks/linear.py --device cuda --rows 2560 --width 16384 --rank 128 --out runs/linear-16384.json
+python benchmarks/linear.py --device cuda --rows 2560 --width 9728 --rank 128 --weight-dtype bfloat16 --out runs/linear-bf16.json
 ```
+
+The [layer archive](../results/2026-12-20/layers.json.gz) includes three
+versions of the solver. The `final` runs use `c008600`. All versions used
+the same benchmark script from `e8d149b` with the solver chosen by
+`PYTHONPATH`. The `paired_timings` section records a separate comparison
+in one process. The first pair in each case is a warm-up.
 
 ## Quantize and evaluate full models
 
@@ -92,6 +101,8 @@ The option applies to both GPTQ methods.
 
 ```sh
 python benchmarks/model.py qwen3 --download --low-vram --warm-runs 3 --out runs/qwen3-offload
+python benchmarks/model.py qwen25-7b --download --warm-runs 3 --out runs/qwen25-7b
+python benchmarks/model.py qwen25-7b --download --low-vram --warm-runs 3 --out runs/qwen25-7b-offload
 python benchmarks/replay.py runs/qwen3-offload/report.json
 ```
 
