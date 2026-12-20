@@ -22,11 +22,12 @@ and file hashes. Calibration and evaluation use
 [windows.json.gz](../benchmarks/data/windows.json.gz) records the article
 boundaries, token offsets and token hashes for each tokenizer.
 
-The [2026-12-19 reports](../results/2026-12-19) come from new conversions
-with the standalone project's patch. We reused the original evaluation
-windows to check that the port reproduced the earlier results.
-The [protocol](../benchmarks/PROTOCOL.md) is the exact file hashed in
-those reports.
+The [2026-12-19 reports](../results/2026-12-19) used the driver at
+`8b7db93` and the [original protocol](../benchmarks/PROTOCOL.md).
+The [weight offload experiment](../benchmarks/OFFLOAD.md) at `faaff58` used
+the same inputs with an updated driver. The [reports](../results/2026-12-20)
+record the driver hashes and include separate writeback checks.
+Both experiments reuse known evaluation windows to check reproducibility.
 
 The [historical archive](../benchmarks/data/historical.json.gz) covers
 four models and five GPUs. It preserves per-article loss sums, timing and

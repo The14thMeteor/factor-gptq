@@ -1,0 +1,100 @@
+{
+  "setup": {
+    "torch": "2.12.1+cu130",
+    "python": "3.12.14",
+    "platform": "Windows",
+    "gpu": "NVIDIA GeForce RTX 5090",
+    "dtype": "float32",
+    "threads": 4,
+    "width": 16384,
+    "rows": 2560,
+    "rank": 128,
+    "seed": 7,
+    "device": "cuda",
+    "calibration": 512,
+    "held_out": 256,
+    "group_size": 128,
+    "block_size": 128,
+    "damping": 0.01,
+    "script_sha256": "b0685a7c104d2fd9ce37a7a3c2036b7d1814c6a161bbb4ba2a9d67c4a97ac2ad",
+    "rtn_relative_squared_error": 0.013833713717758656
+  },
+  "runs": {
+    "dense": [
+      {
+        "seconds": 18.1242287999994,
+        "extra_cuda_peak_bytes": 6653756416,
+        "used_rtn": false,
+        "relative_squared_error": 0.0009860674617812037,
+        "sha256": "ce9811341dbd88700fc11bb5522a88dafd709ffac0234af0672e307da04920a9"
+      },
+      {
+        "seconds": 2.641170200000488,
+        "extra_cuda_peak_bytes": 6653756416,
+        "used_rtn": false,
+        "relative_squared_error": 0.0009860674617812037,
+        "sha256": "ce9811341dbd88700fc11bb5522a88dafd709ffac0234af0672e307da04920a9"
+      },
+      {
+        "seconds": 2.479091699999117,
+        "extra_cuda_peak_bytes": 6653756416,
+        "used_rtn": false,
+        "relative_squared_error": 0.0009860674617812037,
+        "sha256": "ce9811341dbd88700fc11bb5522a88dafd709ffac0234af0672e307da04920a9"
+      },
+      {
+        "seconds": 2.731597600002715,
+        "extra_cuda_peak_bytes": 6653756416,
+        "used_rtn": false,
+        "relative_squared_error": 0.0009860674617812037,
+        "sha256": "ce9811341dbd88700fc11bb5522a88dafd709ffac0234af0672e307da04920a9"
+      }
+    ],
+    "factor": [
+      {
+        "seconds": 2.7823830999986967,
+        "extra_cuda_peak_bytes": 345309184,
+        "used_rtn": false,
+        "relative_squared_error": 0.0008904634159989655,
+        "sha256": "217313035870d30a86d7c5f7b7b51a357005ab237243102f8739e60d28b5c80b"
+      },
+      {
+        "seconds": 2.2647910000014235,
+        "extra_cuda_peak_bytes": 345309184,
+        "used_rtn": false,
+        "relative_squared_error": 0.0008904634159989655,
+        "sha256": "217313035870d30a86d7c5f7b7b51a357005ab237243102f8739e60d28b5c80b"
+      },
+      {
+        "seconds": 2.337950400000409,
+        "extra_cuda_peak_bytes": 345309184,
+        "used_rtn": false,
+        "relative_squared_error": 0.0008904634159989655,
+        "sha256": "217313035870d30a86d7c5f7b7b51a357005ab237243102f8739e60d28b5c80b"
+      },
+      {
+        "seconds": 2.1834908000018913,
+        "extra_cuda_peak_bytes": 345309184,
+        "used_rtn": false,
+        "relative_squared_error": 0.0008904634159989655,
+        "sha256": "217313035870d30a86d7c5f7b7b51a357005ab237243102f8739e60d28b5c80b"
+      }
+    ]
+  },
+  "summary": {
+    "dense": {
+      "warm_median_s": 2.641170200000488,
+      "statistic_bytes": 1073741824,
+      "relative_squared_error": 0.0009860674617812037,
+      "stable": true,
+      "any_rtn": false
+    },
+    "factor": {
+      "warm_median_s": 2.2647910000014235,
+      "statistic_bytes": 16842752,
+      "relative_squared_error": 0.0008904634159989655,
+      "stable": true,
+      "any_rtn": false
+    }
+  }
+}

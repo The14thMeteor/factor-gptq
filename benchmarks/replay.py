@@ -56,14 +56,20 @@ def archive():
                     quality(f"{label} {title}", sums["upstream"], sums[method])
 
 
-def replay(path):
+def load_report(path):
     data = path.read_bytes()
-    report = json.loads(gzip.decompress(data) if path.suffix == ".gz" else data)
-    name = report["protocol"]["model"]
-    print(f"\n{name} | warm quantization only (s), peak allocated (MiB)")
+    return json.loads(gzip.decompress(data) if path.suffix == ".gz" else data)
+
+
+def replay(path):
+    report = load_report(path)
+    protocol = report["protocol"]
+    name = protocol["model"]
+    placement = "CPU offload" if protocol.get("low_vram") else "GPU resident"
+    print(f"\n{name} | {placement} | warm calibration and quantization, peak memory")
     for method, rows in report["conversions"].items():
         expected = report["scores"][method]["tensors"]
-        if len(rows) != 1 + report["protocol"]["warm_runs"]:
+        if len(rows) != 1 + protocol["warm_runs"]:
             raise ValueError("Missing visits")
         if any(
             r["tensors"] != expected
@@ -77,14 +83,31 @@ def replay(path):
         mib = max(p["peak_bytes"] for r in rows for p in r["phases"].values()) / 2**20
         summary = report["summary"][method]
         if (
-            summary["warm_median_s"] != (median(seconds) if seconds else None)
+            summary["cold_s"] != rows[0]["phases"]["quantize"]["seconds"]
+            or summary["warm_median_s"] != (median(seconds) if seconds else None)
             or summary["peak_mib"] != mib
         ):
             raise ValueError("Timing or memory summary differs from raw visits")
+        memory = f"{mib:7.1f} MiB allocated"
+        if "low_vram" in protocol:
+            reserved = (
+                max(p["reserved_bytes"] for r in rows for p in r["phases"].values())
+                / 2**20
+            )
+            rss = max(r["host_peak_bytes"] for r in rows) / 2**20
+            if reserved != summary["reserved_mib"] or rss != summary["host_peak_mib"]:
+                raise ValueError("Reserved or host peak differs from raw runs")
+            if any(
+                r["low_vram"] != protocol["low_vram"]
+                or r["driver_sha256"] != protocol["files"]["llmcompressor.py"]
+                or r["config_sha256"] != rows[0]["config_sha256"]
+                for r in rows
+            ):
+                raise ValueError("Placement, driver or model config changed")
+            memory += f", {reserved:.1f} MiB reserved, {rss:.1f} MiB host RSS"
         time = f"{median(seconds):.3f} s" if seconds else "cold only"
-        print(
-            f"{method:8} {time:>10}   {mib:7.1f} MiB    {rows[0]['factored']}/{rows[0]['packed']} factored"
-        )
+        layers = f"{rows[0]['factored']}/{rows[0]['packed']} factored"
+        print(f"{method:8} {time:>10}   {memory}   {layers}")
     print("PPL ratio [one-sided 95% upper], official then reserved")
     for method, scored in report["scores"].items():
         if method != "dense":
@@ -96,15 +119,54 @@ def replay(path):
                 for k, value in scores.items():
                     if not math.isclose(value, ref["panels"][group][k], rel_tol=1e-10):
                         raise ValueError(f"Recomputed {method}/{group}/{k} differs")
+    return report
 
 
-def controls(results):
-    ref = json.loads(gzip.decompress((results / "qwen3.json.gz").read_bytes()))
-    checks = json.loads((results / "controls.json").read_bytes())
+def compare_placements(results):
+    for model in MODELS:
+        resident = replay(results / f"{model}-resident.json.gz")
+        offload = replay(results / f"{model}-offload.json.gz")
+        original = load_report(results.parent / "2026-12-19" / f"{model}.json.gz")
+        if resident["protocol"]["low_vram"] or not offload["protocol"]["low_vram"]:
+            raise ValueError("Unexpected placement")
+        for report in (resident, offload):
+            for key in ("model", "inputs", "methods", "warm_runs"):
+                if report["protocol"][key] != original["protocol"][key]:
+                    raise ValueError(f"{model} changed protocol field {key}")
+            for method, score in report["scores"].items():
+                for key in ("tensors", "sums"):
+                    if score[key] != original["scores"][method][key]:
+                        raise ValueError(f"{model}/{method} {key} differ")
+        for method in ("dense", "wide"):
+            left, right = (r["conversions"][method][0] for r in (resident, offload))
+            for key in (
+                "config_sha256",
+                "code",
+                "rank",
+                "min_width",
+                "seed",
+                "observer",
+            ):
+                if left[key] != right[key]:
+                    raise ValueError(
+                        f"{model}/{method} {key} differs across placements"
+                    )
+        print(
+            "Tensor hashes, model configs and per-article losses match across placements."
+        )
+
+
+def controls(path, reference):
+    checks = load_report(path)
+    ref = load_report(reference)
     print("\nQwen3-4B compatibility checks | peak allocated (MiB)")
     for label, row in checks["conversions"].items():
         method = row["method"]
-        if row["tensors"] != ref["scores"][method]["tensors"]:
+        original = ref["conversions"][method][0]
+        if any(
+            row.get(k) != original.get(k)
+            for k in ("tensors", "config_sha256", "low_vram", "calls", "fallbacks")
+        ):
             raise ValueError(f"{label} export differs from the {method} run")
         peak = max(p["peak_bytes"] for p in row["phases"].values()) / 2**20
         print(f"{label:14} {peak:7.1f} MiB    matches {method}")
@@ -115,17 +177,27 @@ if __name__ == "__main__":
     parser.add_argument(
         "report", nargs="*", type=Path, help="report.json or report.json.gz"
     )
-    parser.add_argument(
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument(
+        "--low-vram", action="store_true", help="compare weight placement"
+    )
+    modes.add_argument(
         "--historical",
         action="store_true",
         help="replay the older five-GPU and four-model runs",
     )
     args = parser.parse_args()
+    if args.report and (args.low_vram or args.historical):
+        parser.error("pass report paths or select a bundled comparison")
     if args.historical:
         archive()
+    elif args.low_vram:
+        results = DATA.parents[1] / "results" / "2026-12-20"
+        compare_placements(results)
+        controls(results / "writeback.json", results / "qwen3-offload.json.gz")
     else:
         results = DATA.parents[1] / "results" / "2026-12-19"
         for path in args.report or [results / f"{m}.json.gz" for m in MODELS]:
             replay(path)
         if not args.report:
-            controls(results)
+            controls(results / "controls.json", results / "qwen3.json.gz")

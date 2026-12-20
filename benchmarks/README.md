@@ -11,10 +11,13 @@ Replay runs offline on CPU with NumPy.
 ```sh
 python -m pip install "numpy>=1.24"
 python benchmarks/replay.py
+python benchmarks/replay.py --low-vram
 python benchmarks/replay.py --historical
 ```
 
 The default command reads the [four model reports and writeback checks](../results/2026-12-19).
+`--low-vram` compares [GPU and CPU weight placement](OFFLOAD.md) for each
+method and checks the tensor hashes, model configurations and loss sums.
 `--historical` reads the [earlier four-model and five-GPU runs](data/historical.json.gz).
 
 Each line gives the perplexity ratio to dense GPTQ and its one-sided
@@ -52,6 +55,14 @@ Each GPTQ method runs once to warm up, then three times to measure
 calibration, quantization and packing. CUDA memory is the peak increase
 over the allocation at the start of each run. See `--help` for options.
 
+For the [width comparison](../docs/results.md#wider-layers), run once at each
+width (9728, 16384 and 24576), using a separate output file. The reported
+peak is the maximum `extra_cuda_peak_bytes` in each method's `runs` array.
+
+```sh
+python benchmarks/linear.py --device cuda --rows 2560 --width 16384 --rank 128 --out runs/linear-16384.json
+```
+
 ## Quantize and evaluate full models
 
 Use the [patched LLM Compressor](../integrations/llmcompressor/README.md)
@@ -73,6 +84,22 @@ to the directory containing `wikitext-2-raw-v1/`.
 ```sh
 python benchmarks/model.py qwen3 --model-dir /models/qwen3 --corpus-dir /data/wikitext --warm-runs 3 --out runs/qwen3-local
 ```
+
+### Weight offload
+
+Repeat any model command with `--low-vram` and a new output directory.
+The option applies to both GPTQ methods.
+
+```sh
+python benchmarks/model.py qwen3 --download --low-vram --warm-runs 3 --out runs/qwen3-offload
+python benchmarks/replay.py runs/qwen3-offload/report.json
+```
+
+The conversion report separates peak allocated GPU memory, memory reserved
+by the CUDA allocator and peak process resident memory on the host.
+Scoring still loads the full model onto the GPU in a separate process.
+For conversion alone, use [compress.py](../integrations/llmcompressor/README.md)
+with `--low-vram`.
 
 ### Inputs and methods
 

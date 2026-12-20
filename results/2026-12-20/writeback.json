@@ -1,0 +1,159 @@
+{
+  "base": "6bb3b356bc3e71237e5aa63653a4122aba69d22d",
+  "writeback": "38e2bdc6096f5948ed839f1f31e98642645cbad1",
+  "factor_patch_sha256": "d57558dc9f35d1659d1d0f5fd3a4a5df1a3805702484f352b1b39193b858982f",
+  "hardware": {
+    "os": "Windows",
+    "gpu": "NVIDIA GeForce RTX 5090",
+    "driver": "617.14",
+    "cuda": "13.0",
+    "triton-windows": "3.7.1.post27",
+    "torch": "2.12.1+cu130",
+    "python": "3.12.14"
+  },
+  "model": "qwen3",
+  "purpose": "One low-VRAM conversion per method with both patches. Compare allocation and tensor hashes only. Shared caches, no extra scoring.",
+  "protocol": {
+    "model": "qwen3",
+    "system": "Windows",
+    "python": "3.12.14",
+    "inputs": "187860f5c13002f12eca9eb856ac64d31ebf906c9fbee7e7ecdd25024319692a",
+    "files": {
+      "worker.py": "53888e93954a6c53d9484ab7105331fc46eaacab434950dfc7fdc4859653139e",
+      "model.py": "7980fa4e77ba92af361f5e6541b32e10536b4b8fa93bb52656fdb36b69485bbe",
+      "inputs.py": "8efaa58fe94749dc7c85d26c62b08892aa4c0deb6ecb9d260873aef1428d112a",
+      "metrics.py": "ed7ab70586e1373529f70512bc6c1024e1c3786d703da6e368908d3f04825752",
+      "PROTOCOL.md": "558d7ec8747cbe639f075f654d728f35a4f0ecdbeaafa3921e9893709a2e4c30",
+      "windows.json.gz": "4cab04f2c7234704baacf4b7fa5f174baff544f4dca1f68bcc73fb80803103a8",
+      "models.json": "32ef9d9dd92b780bd7809be84919938629f41d9cdb3bedb8dcba3c1e6314e778",
+      "llmcompressor.py": "ec88e807afd4a16cc9d1d1eb6b4816a97e3bd97cafd08119cb04823279b7528e",
+      "OFFLOAD.md": "7d31508279c8dd35caf489900e49fdb2c88e2c3ed5232f8e665aac99ad3ae8eb"
+    },
+    "methods": [
+      "dense",
+      "wide"
+    ],
+    "warm_runs": 3,
+    "low_vram": true
+  },
+  "conversions": {
+    "dense": {
+      "model": "qwen3",
+      "revision": "cdbee75f17c01a7cc42f958dc650907174af0554",
+      "method": "dense",
+      "low_vram": true,
+      "host_peak_bytes": 12484108288,
+      "config_sha256": "45c786e26eb057f3f4c6247c9287513cf571223178ad4ac5765816da6a9369b3",
+      "driver_sha256": "ec88e807afd4a16cc9d1d1eb6b4816a97e3bd97cafd08119cb04823279b7528e",
+      "rank": null,
+      "min_width": 1,
+      "observer": "imatrix_mse",
+      "seed": 20261127,
+      "gpu": "NVIDIA GeForce RTX 5090",
+      "packages": {
+        "llmcompressor": "0.16.1.dev0",
+        "torch": "2.12.1+cu130",
+        "transformers": "5.27.1",
+        "compressed-tensors": "0.21.0",
+        "numpy": "2.5.3"
+      },
+      "code": {
+        "__init__.py": "716e72b5d6ddbbc7e2b499cdcdb1f7fd5e5c163b06dc0c26ff8bc027baa754c3",
+        "base.py": "32c467f05b580d37d888660c9515af7d18a17f5d674953425191cd79a58963f2",
+        "factor.py": "a49bb7b25461ae15c49b898f8e680d8e272c9b30250f5b52146a6d8674b97fde",
+        "gptq_quantize.py": "d5650c98744816879879aa9a8a562472afc43ee180e2e45007258846f3966473",
+        "helpers.py": "aa04f72c92e95097b422fa90fb25b2985f0c2012eb08bce9608755f67de53aa2"
+      },
+      "tensors": "18cd41d808a2a2bf57cb85c622571019579ef4666abaaab730e69db98693caf3",
+      "packed": 252,
+      "factored": 0,
+      "fallbacks": [],
+      "weight_bytes": 2651839568,
+      "phases": {
+        "load": {
+          "seconds": 3.462430099996709,
+          "peak_bytes": 0,
+          "reserved_bytes": 0
+        },
+        "setup": {
+          "seconds": 0.005437100000563078,
+          "peak_bytes": 0,
+          "reserved_bytes": 0
+        },
+        "quantize": {
+          "seconds": 39.12576330000229,
+          "peak_bytes": 1864832512,
+          "reserved_bytes": 3137339392
+        },
+        "export": {
+          "seconds": 1.132337799997913,
+          "peak_bytes": 36176896,
+          "reserved_bytes": 3137339392
+        }
+      },
+      "calls": {
+        "calibrate": 1216,
+        "propagate": 1216
+      }
+    },
+    "wide": {
+      "model": "qwen3",
+      "revision": "cdbee75f17c01a7cc42f958dc650907174af0554",
+      "method": "wide",
+      "low_vram": true,
+      "host_peak_bytes": 12790435840,
+      "config_sha256": "45c786e26eb057f3f4c6247c9287513cf571223178ad4ac5765816da6a9369b3",
+      "driver_sha256": "ec88e807afd4a16cc9d1d1eb6b4816a97e3bd97cafd08119cb04823279b7528e",
+      "rank": 128,
+      "min_width": 9728,
+      "observer": "imatrix_mse",
+      "seed": 20261127,
+      "gpu": "NVIDIA GeForce RTX 5090",
+      "packages": {
+        "llmcompressor": "0.16.1.dev0",
+        "torch": "2.12.1+cu130",
+        "transformers": "5.27.1",
+        "compressed-tensors": "0.21.0",
+        "numpy": "2.5.3"
+      },
+      "code": {
+        "__init__.py": "716e72b5d6ddbbc7e2b499cdcdb1f7fd5e5c163b06dc0c26ff8bc027baa754c3",
+        "base.py": "32c467f05b580d37d888660c9515af7d18a17f5d674953425191cd79a58963f2",
+        "factor.py": "a49bb7b25461ae15c49b898f8e680d8e272c9b30250f5b52146a6d8674b97fde",
+        "gptq_quantize.py": "d5650c98744816879879aa9a8a562472afc43ee180e2e45007258846f3966473",
+        "helpers.py": "aa04f72c92e95097b422fa90fb25b2985f0c2012eb08bce9608755f67de53aa2"
+      },
+      "tensors": "a656e9a21f5dfc8c90f8e3fc17eee50692693908c2d5c7cf06b9965e3eba7356",
+      "packed": 252,
+      "factored": 36,
+      "fallbacks": [],
+      "weight_bytes": 2651839568,
+      "phases": {
+        "load": {
+          "seconds": 3.6694021000002977,
+          "peak_bytes": 0,
+          "reserved_bytes": 0
+        },
+        "setup": {
+          "seconds": 0.005502100000740029,
+          "peak_bytes": 0,
+          "reserved_bytes": 0
+        },
+        "quantize": {
+          "seconds": 34.66820200000075,
+          "peak_bytes": 819463168,
+          "reserved_bytes": 1818230784
+        },
+        "export": {
+          "seconds": 1.0152687000008882,
+          "peak_bytes": 36176896,
+          "reserved_bytes": 1818230784
+        }
+      },
+      "calls": {
+        "calibrate": 1216,
+        "propagate": 1216
+      }
+    }
+  }
+}

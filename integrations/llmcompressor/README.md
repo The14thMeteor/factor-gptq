@@ -56,6 +56,22 @@ Omit `--low-vram` to keep the model on the GPU. Both modes cache
 intermediate activations on CPU. Use `--dense` to disable the Hessian
 approximation independently of weight placement.
 
+### Optional writeback patch
+
+To reproduce the [combined memory measurements](../../docs/results.md#writeback-optimization),
+apply [PR #3704](https://github.com/vllm-project/llm-compressor/pull/3704)
+on top of the factor patch. The commands below use the tested commit.
+
+```sh
+git -C ../llm-compressor fetch origin refs/pull/3704/head
+git -C ../llm-compressor diff 6bb3b35 38e2bdc6096f5948ed839f1f31e98642645cbad1 --output=../factor-gptq/runs/writeback.patch
+git -C ../llm-compressor apply --check ../factor-gptq/runs/writeback.patch
+git -C ../llm-compressor apply ../factor-gptq/runs/writeback.patch
+```
+
+Run the same export commands with new output directories. Both methods
+now release temporary buffers earlier.
+
 ## Recipe options
 
 For an existing `oneshot` call, pass the following modifier as `recipe`.

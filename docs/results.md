@@ -1,11 +1,82 @@
 # Benchmark results
 
-On an RTX 5090, converting Qwen3-4B-Instruct-2507 with Factor GPTQ used
-1,050.1 MiB less peak GPU memory than dense GPTQ. Median calibration and
-quantization time fell from 33.59 to 29.79 seconds. We measured offline
-conversion only.
+On an RTX 5090, using Factor GPTQ for the wide MLP projections in
+Qwen3-4B-Instruct-2507 saved about 1,050 MiB during conversion. With
+the whole model on GPU, that was an 11% reduction. With inactive weights
+on CPU, the same saving cut peak allocation by 53%.
 
-## GPU memory
+## Weight placement
+
+The [placement experiment](../benchmarks/OFFLOAD.md) compares the same
+two algorithms with and without `--low-vram`. Both use the same W4A16
+recipe, `imatrix_mse` observer and 32 calibration windows. The writeback
+patch is absent.
+
+| Qwen3-4B-Instruct-2507 | Peak GPU allocation | Peak GPU reservation | Peak host RSS | Calibration and quantization |
+| --- | ---: | ---: | ---: | ---: |
+| [GPU resident](../results/2026-12-20/qwen3-resident.json.gz), dense GPTQ | 9,502.6 MiB | 10,294 MiB | 8.38 GiB | 34.49 s |
+| GPU resident, Factor GPTQ | 8,452.5 MiB | 8,970 MiB | 8.40 GiB | 31.14 s |
+| [CPU offload](../results/2026-12-20/qwen3-offload.json.gz), dense GPTQ | 1,968.6 MiB | 3,718 MiB | 11.63 GiB | 35.05 s |
+| CPU offload, Factor GPTQ | 918.6 MiB | 2,080 MiB | 11.97 GiB | 30.53 s |
+
+The GPU-resident model already occupied 7,726.4 MiB after loading.
+With offload, LLM Compressor moves weights to CUDA one subgraph at a time.
+The output head runs separately from the last decoder block. The export
+step checks for tied embeddings on CPU, avoiding another large GPU allocation.
+
+[PyTorch's allocator](https://docs.pytorch.org/docs/main/notes/cuda.html#memory-management)
+reserves memory for reuse. The reserved figure includes allocated memory.
+The 918.6 MiB figure alone cannot predict the minimum GPU size. Host RSS
+is the peak resident memory of the conversion process. The test machine
+had a Ryzen 9 9950X3D and 64 GiB of RAM.
+
+The table gives medians of three warm runs. With Factor GPTQ, calibration
+and quantization took 29.73–34.13 s with GPU-resident weights and
+27.99–31.62 s with offload. The ranges overlap. Including loading and
+saving, the corresponding medians were 36.64 s and 34.39 s. Each placement
+used separate caches and ran at a different time.
+
+The GPU peaks cover loading through export. Scoring reloaded the entire
+model on GPU in a separate process, where it used about 9.1 GiB.
+
+The other three models ran once per method and placement. The table
+shows peak allocated GPU memory during conversion.
+
+| Model | Dense GPTQ on GPU | Factor GPTQ on GPU | Dense GPTQ with offload | Factor GPTQ with offload |
+| --- | ---: | ---: | ---: | ---: |
+| Qwen2.5-0.5B | [1,396.1 MiB](../results/2026-12-20/qwen25-resident.json.gz) | 1,105.5 MiB | [474.3 MiB](../results/2026-12-20/qwen25-offload.json.gz) | 294.6 MiB |
+| SmolLM2-1.7B | [4,519.6 MiB](../results/2026-12-20/smol-resident.json.gz) | 3,800.9 MiB | [1,383.4 MiB](../results/2026-12-20/smol-offload.json.gz) | 664.7 MiB |
+| Pythia-160m | [511.2 MiB](../results/2026-12-20/pythia-resident.json.gz) | 386.0 MiB | [209.2 MiB](../results/2026-12-20/pythia-offload.json.gz) | 107.9 MiB |
+
+For each method, weight placement left the exported tensors, model
+configuration and per-article loss sums unchanged. Dense GPTQ and
+Factor GPTQ produce different weights. The [perplexity comparison](#perplexity)
+measures that difference.
+
+### Memory limits on Qwen3-4B
+
+Starting Factor GPTQ on CPU with the ordinary sequential pipeline still
+used 1,653.8 MiB during quantization and 1,886.9 MiB during export. In
+the [diagnostic runs](../results/2026-12-20/memory-checks.json), separating
+the output head and saving from CPU brought those peaks to 918.6 and
+32.0 MiB. Processing just one linear layer per GPTQ batch reduced the
+peak further but changed the exported weights. We kept automatic batching.
+
+We also [limited the PyTorch allocator](https://docs.pytorch.org/docs/stable/generated/torch.cuda.memory.set_per_process_memory_fraction.html)
+on the same RTX 5090. With a 1,280 MiB limit and
+`PYTORCH_ALLOC_CONF=max_split_size_mb:128`, Factor GPTQ finished three
+times and reserved 1,270 MiB each time. Dense GPTQ ran out of memory.
+At the same limit, split sizes of 192, 256 and 512 MiB also failed for
+Factor GPTQ.
+
+With the [writeback patch](#writeback-optimization), a 1,024 MiB limit
+and `max_split_size_mb:512`, Factor GPTQ finished three times with a
+reservation of 1,014 MiB. All three exports matched the unrestricted
+checkpoint. Dense GPTQ ran out of memory with the same settings. These
+limits apply only to PyTorch's allocator on the test machine. The
+example leaves allocator settings unchanged.
+
+## Original GPU-resident benchmark
 
 Both methods used [LLM Compressor](../integrations/llmcompressor/README.md)
 with W4A16, groups of 128 weights and the default `imatrix_mse` observer.
@@ -46,11 +117,12 @@ paired bootstrap samples of articles.
 Pythia-160m missed the threshold on both sets. On `official` the point
 estimate was below 1.01, but the upper bound reached 1.02540.
 
-## Qwen3-4B conversion time
+## Original Qwen3-4B timings
 
-Timing starts when LLM Compressor applies the recipe and stops before
-export. Each run starts a fresh process. The two methods have separate
-compiler caches and alternate execution order.
+The [2026-12-19 runs](../results/2026-12-19/qwen3.json.gz) used the
+original driver. Timing starts when LLM Compressor applies the recipe
+and stops before export. Each run starts a fresh process. The two
+methods have separate compiler caches and alternate execution order.
 
 | Method | Cold | Warm 1 | Warm 2 | Warm 3 | Warm median |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -80,21 +152,35 @@ The four dense configurations produced identical tensors. The two Factor
 GPTQ configurations also matched each other. In every case the
 `.safetensors` files totaled 2,651,839,568 bytes.
 
+We repeated the [two combined-patch runs](../results/2026-12-20/writeback.json)
+with `--low-vram`. Peak allocation fell from 1,968.6 to 1,778.4 MiB for
+dense GPTQ and from 918.6 to 781.5 MiB for Factor GPTQ. The allocator
+reserved up to 2,992 and 1,734 MiB, respectively. For each method, the
+exported tensors and configuration matched the run without writeback.
+See the [patch instructions](../integrations/llmcompressor/README.md#optional-writeback-patch).
+
 ## Reproducibility checks
 
-For all four models, tensor hashes and per-article loss sums matched the
-earlier Windows runs for each method. None of the 14 conversions fell back to
+On all four models, tensor hashes and per-article loss sums matched the
+earlier Windows runs for each method. No conversion fell back to
 round-to-nearest.
 
 | Experiment | Calibration forwards | Propagation forwards | Scoring forwards | Tokens scored |
 | --- | ---: | ---: | ---: | ---: |
-| Four models, 14 conversions and 8 reloads | 13,504 | 13,504 | 960 | 588,864 |
+| Original benchmark, 14 conversions and 8 reloads | 13,504 | 13,504 | 960 | 588,864 |
 | Four additional writeback checks | 4,736 | 4,736 | 0 | 0 |
+| GPU-resident repeat, 14 conversions and 8 reloads | 13,504 | 13,504 | 960 | 588,864 |
+| CPU offload, 14 conversions and 8 reloads | 13,952 | 13,952 | 960 | 588,864 |
+| Two writeback checks with CPU offload | 2,432 | 2,432 | 0 | 0 |
 
-Calibration and propagation count subgraph calls. Scoring counts full
-model calls. No run used backpropagation or Hessian-vector products.
-A separate export check used four synthetic lines and one forward pass
-to verify finite logits.
+Calibration and propagation count subgraph calls. With CPU offload, the
+separate output head adds 32 calls of each kind per conversion. Scoring
+counts full model calls. No run used backpropagation or Hessian-vector products.
+
+Separately, we ran [compress.py](../examples/compress.py) on Qwen2.5-0.5B
+with four synthetic calibration lines. Both placements produced identical
+tensors, configuration, recipe and tokenizer files. Reloading the offloaded
+export produced finite logits in one forward pass.
 
 With the factor patch alone and with both patches, the
 [GPTQ suite](../integrations/llmcompressor/README.md) passed 140 tests
@@ -117,6 +203,25 @@ calibration statistics shrank from 4 MiB to 516 KiB.
 Rounding to the nearest grid points gave a relative squared error of
 0.01375 on the GPU. LLM Compressor uses different kernels and chooses
 scales with its own observer.
+
+### Wider layers
+
+We also varied the input width with 2,560 output rows, FP32 weights and
+`rank=128`. Each model input and weight tensor was already on the GPU at
+the start of the measurement. The table gives the maximum additional
+allocation over four runs, including warm-up. All four runs produced the
+same packed weights and scales for each method and width.
+
+| Input width | Dense GPTQ | Factor GPTQ | Difference | Relative squared error, dense / factor |
+| --- | ---: | ---: | ---: | ---: |
+| [9,728](../results/2026-12-20/linear-9728.json) | 2,292.9 MiB | 196.5 MiB | 2.05 GiB | 0.001048 / 0.000904 |
+| [16,384](../results/2026-12-20/linear-16384.json) | 6,345.5 MiB | 329.3 MiB | 5.88 GiB | 0.000986 / 0.000890 |
+| [24,576](../results/2026-12-20/linear-24576.json) | 14,126.3 MiB | 494.0 MiB | 13.31 GiB | 0.000943 / 0.000875 |
+
+The dense PyTorch solver holds several square matrices during Cholesky
+factorization and inversion. The synthetic inputs share a 32-dimensional
+basis, which favors a low-rank approximation. Use the full-model tests
+above to assess perplexity and LLM Compressor memory use.
 
 ## Earlier GPU benchmarks
 

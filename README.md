@@ -41,10 +41,18 @@ use it automatically.
 
 ## LLM Compressor integration
 
-[Patch LLM Compressor](integrations/llmcompressor/README.md) and run
-[compress.py](examples/compress.py) to export a full model in `compressed-tensors`
-format. The patch uses standard GPTQ by default. Low-rank calibration
-supports linear layers in a single process.
+After [installing the integration](integrations/llmcompressor/README.md),
+pass a local checkpoint and a text file with one calibration example per
+line to [compress.py](examples/compress.py).
+
+```sh
+python examples/compress.py ./Qwen3-4B ./calibration.txt --low-vram --out runs/qwen
+```
+
+`--low-vram` keeps inactive weights in system memory and exports the
+`compressed-tensors` checkpoint from CPU. Omit it to keep the model on
+GPU. The example uses Factor GPTQ for wide linear layers in a single
+process. Add `--dense` for LLM Compressor's default GPTQ.
 
 ## Benchmarks
 
@@ -52,12 +60,15 @@ We quantized Qwen3-4B-Instruct-2507 with LLM Compressor on an RTX 5090
 (W4A16, group size 128). Of the 252 linear layers quantized, only the 36
 `down_proj` layers used the approximation (`rank=128`).
 
-| Method | Peak GPU memory during conversion | Calibration and quantization time |
+| Peak GPU memory during conversion | Dense GPTQ | Factor GPTQ |
 | --- | ---: | ---: |
-| Dense GPTQ | 9,502.6 MiB | 33.59 s |
-| Factor GPTQ | 8,452.5 MiB | 29.79 s |
+| Weights on GPU | 9,502.6 MiB | 8,452.5 MiB |
+| CPU offload (`--low-vram`) | 1,968.6 MiB | 918.6 MiB |
 
-Times are medians of three runs after warm-up. Factor GPTQ was faster in two.
+With CPU offload, Factor GPTQ used 53% less peak GPU memory than dense
+GPTQ. The table shows memory allocated by PyTorch. For the 918.6 MiB
+run, the allocator reserved up to 2,080 MiB and the process used about
+12 GiB of host memory. See [timings and memory measurements](docs/results.md).
 
 The [perplexity test](docs/results.md) requires the one-sided 95% upper
 confidence bound on the relative increase over dense GPTQ to stay at or
@@ -69,5 +80,6 @@ python -m pip install ".[test,bench]"
 python -m pytest -q
 python benchmarks/linear.py --device cpu   # Benchmark one layer
 python benchmarks/replay.py                # Recompute results for all four models
+python benchmarks/replay.py --low-vram     # Compare GPU placement with CPU offload
 python benchmarks/replay.py --historical   # Earlier five-GPU runs with writeback optimization
 ```

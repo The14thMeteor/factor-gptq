@@ -1,0 +1,609 @@
+{
+  "model": "Qwen/Qwen3-4B-Instruct-2507",
+  "revision": "cdbee75f17c01a7cc42f958dc650907174af0554",
+  "gpu": "NVIDIA GeForce RTX 5090",
+  "packages": {
+    "llmcompressor": "0.16.1.dev0",
+    "torch": "2.12.1+cu130",
+    "transformers": "5.27.1",
+    "compressed-tensors": "0.21.0",
+    "numpy": "2.5.3"
+  },
+  "inputs": "187860f5c13002f12eca9eb856ac64d31ebf906c9fbee7e7ecdd25024319692a",
+  "notes": [
+    "Exploratory checks of one CPU-offloaded conversion per row. Same calibration inputs, W4A16 recipe and model as qwen3-offload.json.gz. No extra scoring. Shared caches preclude timing comparisons.",
+    "The first two rows place weights on CPU before passing them to ordinary oneshot. The next two also split the output head and remove offload hooks before saving. The fifth adds pinned staging, as in the low-VRAM benchmark.",
+    "An allocator limit sets torch.cuda.set_per_process_memory_fraction(limit_mib * 2**20 / torch.cuda.get_device_properties(0).total_memory, 0) only in the worker process. Allocator config is PYTORCH_ALLOC_CONF. This does not simulate a smaller GPU.",
+    "Automatic GPTQ batching is the reference. Singleton batches changed the tensor hashes and were excluded from the placement comparison.",
+    "The first 14 probes preceded the placement study. All subsequent ones use the published driver at faaff58. Each repeated setting starts a fresh process.",
+    "The final six probes include the separate writeback changes at LLM Compressor commit 38e2bdc. All other probes use only the factor patch.",
+    "Peak allocated bytes include load through export. Failed probes record the size of the allocation request that failed."
+  ],
+  "probes": [
+    {
+      "method": "dense",
+      "separate_output_head_and_export_on_cpu": false,
+      "stage_weights_in_pinned_memory": false,
+      "batched_quantization": "auto",
+      "allocator_limit_mib": null,
+      "allocator_config": null,
+      "status": "ok",
+      "tensor_hash": "18cd41d808a2a2bf57cb85c622571019579ef4666abaaab730e69db98693caf3",
+      "matches_reference": true,
+      "packed": 252,
+      "factored": 0,
+      "calls": {
+        "calibrate": 1184,
+        "propagate": 1184
+      },
+      "phase_peak_bytes": {
+        "load": 0,
+        "setup": 0,
+        "quantize": 2837075968,
+        "export": 1978602496
+      },
+      "config_sha256": "45c786e26eb057f3f4c6247c9287513cf571223178ad4ac5765816da6a9369b3",
+      "peak_reserved_bytes": 4676648960,
+      "writeback": false
+    },
+    {
+      "method": "wide",
+      "separate_output_head_and_export_on_cpu": false,
+      "stage_weights_in_pinned_memory": false,
+      "batched_quantization": "auto",
+      "allocator_limit_mib": null,
+      "allocator_config": null,
+      "status": "ok",
+      "tensor_hash": "a656e9a21f5dfc8c90f8e3fc17eee50692693908c2d5c7cf06b9965e3eba7356",
+      "matches_reference": true,
+      "packed": 252,
+      "factored": 36,
+      "calls": {
+        "calibrate": 1184,
+        "propagate": 1184
+      },
+      "phase_peak_bytes": {
+        "load": 0,
+        "setup": 0,
+        "quantize": 1734163968,
+        "export": 1978602496
+      },
+      "config_sha256": "45c786e26eb057f3f4c6247c9287513cf571223178ad4ac5765816da6a9369b3",
+      "peak_reserved_bytes": 2959081472,
+      "writeback": false
+    },
+    {
+      "method": "dense",
+      "separate_output_head_and_export_on_cpu": true,
+      "stage_weights_in_pinned_memory": false,
+      "batched_quantization": "auto",
+      "allocator_limit_mib": null,
+      "allocator_config": null,
+      "status": "ok",
+      "tensor_hash": "18cd41d808a2a2bf57cb85c622571019579ef4666abaaab730e69db98693caf3",
+      "matches_reference": true,
+      "packed": 252,
+      "factored": 0,
+      "calls": {
+        "calibrate": 1216,
+        "propagate": 1216
+      },
+      "phase_peak_bytes": {
+        "load": 0,
+        "setup": 0,
+        "quantize": 2064206848,
+        "export": 33555456
+      },
+      "config_sha256": "45c786e26eb057f3f4c6247c9287513cf571223178ad4ac5765816da6a9369b3",
+      "peak_reserved_bytes": 3898605568,
+      "writeback": false
+    },
+    {
+      "method": "wide",
+      "separate_output_head_and_export_on_cpu": true,
+      "stage_weights_in_pinned_memory": false,
+      "batched_quantization": "auto",
+      "allocator_limit_mib": null,
+      "allocator_config": null,
+      "status": "ok",
+      "tensor_hash": "a656e9a21f5dfc8c90f8e3fc17eee50692693908c2d5c7cf06b9965e3eba7356",
+      "matches_reference": true,
+      "packed": 252,
+      "factored": 36,
+      "calls": {
+        "calibrate": 1216,
+        "propagate": 1216
+      },
+      "phase_peak_bytes": {
+        "load": 0,
+        "setup": 0,
+        "quantize": 963247104,
+        "export": 33555456
+      },
+      "config_sha256": "45c786e26eb057f3f4c6247c9287513cf571223178ad4ac5765816da6a9369b3",
+      "peak_reserved_bytes": 2181038080,
+      "writeback": false
+    },
+    {
+      "method": "wide",
+      "separate_output_head_and_export_on_cpu": true,
+      "stage_weights_in_pinned_memory": true,
+      "batched_quantization": "auto",
+      "allocator_limit_mib": null,
+      "allocator_config": null,
+      "status": "ok",
+      "tensor_hash": "a656e9a21f5dfc8c90f8e3fc17eee50692693908c2d5c7cf06b9965e3eba7356",
+      "matches_reference": true,
+      "packed": 252,
+      "factored": 36,
+      "calls": {
+        "calibrate": 1216,
+        "propagate": 1216
+      },
+      "phase_peak_bytes": {
+        "load": 0,
+        "setup": 0,
+        "quantize": 963247104,
+        "export": 33555456
+      },
+      "peak_reserved_bytes": 2181038080,
+      "writeback": false
+    },
+    {
+      "method": "wide",
+      "separate_output_head_and_export_on_cpu": true,
+      "stage_weights_in_pinned_memory": true,
+      "batched_quantization": 1,
+      "allocator_limit_mib": null,
+      "allocator_config": null,
+      "status": "ok",
+      "tensor_hash": "718a0404ce73f084d7a7d62969f1b59e35bce7037284f5982fde8667ccfa6567",
+      "matches_reference": false,
+      "packed": 252,
+      "factored": 36,
+      "calls": {
+        "calibrate": 1216,
+        "propagate": 1216
+      },
+      "phase_peak_bytes": {
+        "load": 0,
+        "setup": 0,
+        "quantize": 819463168,
+        "export": 33555456
+      },
+      "peak_reserved_bytes": 1719664640,
+      "writeback": false
+    },
+    {
+      "method": "wide",
+      "separate_output_head_and_export_on_cpu": true,
+      "stage_weights_in_pinned_memory": false,
+      "batched_quantization": "auto",
+      "allocator_limit_mib": 1280,
+      "allocator_config": null,
+      "status": "out_of_memory",
+      "request_mib": 172.0,
+      "writeback": false
+    },
+    {
+      "method": "wide",
+      "separate_output_head_and_export_on_cpu": true,
+      "stage_weights_in_pinned_memory": true,
+      "batched_quantization": "auto",
+      "allocator_limit_mib": 1536,
+      "allocator_config": null,
+      "status": "out_of_memory",
+      "request_mib": 742.0,
+      "writeback": false
+    },
+    {
+      "method": "wide",
+      "separate_output_head_and_export_on_cpu": true,
+      "stage_weights_in_pinned_memory": true,
+      "batched_quantization": "auto",
+      "allocator_limit_mib": 1280,
+      "allocator_config": "expandable_segments:True",
+      "status": "out_of_memory",
+      "request_mib": 172.0,
+      "warning": "expandable_segments unsupported on this platform",
+      "writeback": false
+    },
+    {
+      "method": "wide",
+      "separate_output_head_and_export_on_cpu": true,
+      "stage_weights_in_pinned_memory": true,
+      "batched_quantization": 1,
+      "allocator_limit_mib": 1280,
+      "allocator_config": null,
+      "status": "out_of_memory",
+      "request_mib": 742.0,
+      "writeback": false
+    },
+    {
+      "method": "wide",
+      "separate_output_head_and_export_on_cpu": true,
+      "stage_weights_in_pinned_memory": true,
+      "batched_quantization": "auto",
+      "allocator_limit_mib": 1536,
+      "allocator_config": "max_split_size_mb:512",
+      "status": "ok",
+      "tensor_hash": "a656e9a21f5dfc8c90f8e3fc17eee50692693908c2d5c7cf06b9965e3eba7356",
+      "matches_reference": true,
+      "packed": 252,
+      "factored": 36,
+      "calls": {
+        "calibrate": 1216,
+        "propagate": 1216
+      },
+      "phase_peak_bytes": {
+        "load": 0,
+        "setup": 0,
+        "quantize": 965344256,
+        "export": 33555456
+      },
+      "peak_reserved_bytes": 1564475392,
+      "writeback": false
+    },
+    {
+      "method": "wide",
+      "separate_output_head_and_export_on_cpu": true,
+      "stage_weights_in_pinned_memory": true,
+      "batched_quantization": "auto",
+      "allocator_limit_mib": 1280,
+      "allocator_config": "max_split_size_mb:512",
+      "status": "out_of_memory",
+      "request_mib": 172.0,
+      "writeback": false
+    },
+    {
+      "method": "wide",
+      "separate_output_head_and_export_on_cpu": true,
+      "stage_weights_in_pinned_memory": true,
+      "batched_quantization": 1,
+      "allocator_limit_mib": 1280,
+      "allocator_config": "max_split_size_mb:512",
+      "status": "ok",
+      "tensor_hash": "718a0404ce73f084d7a7d62969f1b59e35bce7037284f5982fde8667ccfa6567",
+      "matches_reference": false,
+      "packed": 252,
+      "factored": 36,
+      "calls": {
+        "calibrate": 1216,
+        "propagate": 1216
+      },
+      "phase_peak_bytes": {
+        "load": 0,
+        "setup": 0,
+        "quantize": 819463168,
+        "export": 33555456
+      },
+      "peak_reserved_bytes": 1323302912,
+      "writeback": false
+    },
+    {
+      "method": "wide",
+      "separate_output_head_and_export_on_cpu": true,
+      "stage_weights_in_pinned_memory": true,
+      "batched_quantization": 1,
+      "allocator_limit_mib": 1024,
+      "allocator_config": "max_split_size_mb:512",
+      "status": "ok",
+      "tensor_hash": "718a0404ce73f084d7a7d62969f1b59e35bce7037284f5982fde8667ccfa6567",
+      "matches_reference": false,
+      "packed": 252,
+      "factored": 36,
+      "calls": {
+        "calibrate": 1216,
+        "propagate": 1216
+      },
+      "phase_peak_bytes": {
+        "load": 0,
+        "setup": 0,
+        "quantize": 818285568,
+        "export": 33555456
+      },
+      "peak_reserved_bytes": 1056964608,
+      "writeback": false
+    },
+    {
+      "method": "wide",
+      "separate_output_head_and_export_on_cpu": true,
+      "stage_weights_in_pinned_memory": true,
+      "batched_quantization": "auto",
+      "allocator_limit_mib": 1536,
+      "allocator_config": "max_split_size_mb:512",
+      "status": "ok",
+      "tensor_hash": "a656e9a21f5dfc8c90f8e3fc17eee50692693908c2d5c7cf06b9965e3eba7356",
+      "matches_reference": true,
+      "packed": 252,
+      "factored": 36,
+      "calls": {
+        "calibrate": 1216,
+        "propagate": 1216
+      },
+      "phase_peak_bytes": {
+        "load": 0,
+        "setup": 0,
+        "quantize": 965344256,
+        "export": 36176896
+      },
+      "config_sha256": "45c786e26eb057f3f4c6247c9287513cf571223178ad4ac5765816da6a9369b3",
+      "peak_reserved_bytes": 1564475392,
+      "writeback": false
+    },
+    {
+      "method": "dense",
+      "separate_output_head_and_export_on_cpu": true,
+      "stage_weights_in_pinned_memory": true,
+      "batched_quantization": "auto",
+      "allocator_limit_mib": 1536,
+      "allocator_config": "max_split_size_mb:512",
+      "status": "out_of_memory",
+      "request_mib": 362.0,
+      "writeback": false
+    },
+    {
+      "method": "wide",
+      "separate_output_head_and_export_on_cpu": true,
+      "stage_weights_in_pinned_memory": true,
+      "batched_quantization": "auto",
+      "allocator_limit_mib": 1280,
+      "allocator_config": "max_split_size_mb:128",
+      "status": "ok",
+      "tensor_hash": "a656e9a21f5dfc8c90f8e3fc17eee50692693908c2d5c7cf06b9965e3eba7356",
+      "matches_reference": true,
+      "packed": 252,
+      "factored": 36,
+      "calls": {
+        "calibrate": 1216,
+        "propagate": 1216
+      },
+      "phase_peak_bytes": {
+        "load": 0,
+        "setup": 0,
+        "quantize": 975305728,
+        "export": 33555456
+      },
+      "config_sha256": "45c786e26eb057f3f4c6247c9287513cf571223178ad4ac5765816da6a9369b3",
+      "peak_reserved_bytes": 1331691520,
+      "writeback": false
+    },
+    {
+      "method": "wide",
+      "separate_output_head_and_export_on_cpu": true,
+      "stage_weights_in_pinned_memory": true,
+      "batched_quantization": "auto",
+      "allocator_limit_mib": 1280,
+      "allocator_config": "max_split_size_mb:256",
+      "status": "out_of_memory",
+      "request_mib": 172.0,
+      "writeback": false
+    },
+    {
+      "method": "wide",
+      "separate_output_head_and_export_on_cpu": true,
+      "stage_weights_in_pinned_memory": true,
+      "batched_quantization": "auto",
+      "allocator_limit_mib": 1280,
+      "allocator_config": "max_split_size_mb:192",
+      "status": "out_of_memory",
+      "request_mib": 172.0,
+      "writeback": false
+    },
+    {
+      "method": "wide",
+      "separate_output_head_and_export_on_cpu": true,
+      "stage_weights_in_pinned_memory": true,
+      "batched_quantization": "auto",
+      "allocator_limit_mib": 1280,
+      "allocator_config": "max_split_size_mb:128",
+      "status": "ok",
+      "tensor_hash": "a656e9a21f5dfc8c90f8e3fc17eee50692693908c2d5c7cf06b9965e3eba7356",
+      "matches_reference": true,
+      "packed": 252,
+      "factored": 36,
+      "calls": {
+        "calibrate": 1216,
+        "propagate": 1216
+      },
+      "phase_peak_bytes": {
+        "load": 0,
+        "setup": 0,
+        "quantize": 975305728,
+        "export": 36176896
+      },
+      "config_sha256": "45c786e26eb057f3f4c6247c9287513cf571223178ad4ac5765816da6a9369b3",
+      "peak_reserved_bytes": 1331691520,
+      "writeback": false
+    },
+    {
+      "method": "dense",
+      "separate_output_head_and_export_on_cpu": true,
+      "stage_weights_in_pinned_memory": true,
+      "batched_quantization": "auto",
+      "allocator_limit_mib": 1280,
+      "allocator_config": "max_split_size_mb:128",
+      "status": "out_of_memory",
+      "request_mib": 172.0,
+      "writeback": false
+    },
+    {
+      "method": "wide",
+      "separate_output_head_and_export_on_cpu": true,
+      "stage_weights_in_pinned_memory": true,
+      "batched_quantization": "auto",
+      "allocator_limit_mib": 1024,
+      "allocator_config": "max_split_size_mb:128",
+      "status": "out_of_memory",
+      "request_mib": 172.0,
+      "writeback": false
+    },
+    {
+      "method": "wide",
+      "separate_output_head_and_export_on_cpu": true,
+      "stage_weights_in_pinned_memory": true,
+      "batched_quantization": "auto",
+      "allocator_limit_mib": 1280,
+      "allocator_config": "max_split_size_mb:128",
+      "status": "ok",
+      "tensor_hash": "a656e9a21f5dfc8c90f8e3fc17eee50692693908c2d5c7cf06b9965e3eba7356",
+      "matches_reference": true,
+      "packed": 252,
+      "factored": 36,
+      "calls": {
+        "calibrate": 1216,
+        "propagate": 1216
+      },
+      "phase_peak_bytes": {
+        "load": 0,
+        "setup": 0,
+        "quantize": 975305728,
+        "export": 36176896
+      },
+      "config_sha256": "45c786e26eb057f3f4c6247c9287513cf571223178ad4ac5765816da6a9369b3",
+      "peak_reserved_bytes": 1331691520,
+      "writeback": false
+    },
+    {
+      "method": "wide",
+      "separate_output_head_and_export_on_cpu": true,
+      "stage_weights_in_pinned_memory": true,
+      "batched_quantization": "auto",
+      "allocator_limit_mib": 1024,
+      "allocator_config": "max_split_size_mb:512",
+      "status": "ok",
+      "tensor_hash": "a656e9a21f5dfc8c90f8e3fc17eee50692693908c2d5c7cf06b9965e3eba7356",
+      "matches_reference": true,
+      "packed": 252,
+      "factored": 36,
+      "calls": {
+        "calibrate": 1216,
+        "propagate": 1216
+      },
+      "phase_peak_bytes": {
+        "load": 0,
+        "setup": 0,
+        "quantize": 819463168,
+        "export": 36176896
+      },
+      "config_sha256": "45c786e26eb057f3f4c6247c9287513cf571223178ad4ac5765816da6a9369b3",
+      "peak_reserved_bytes": 1063256064,
+      "writeback": true
+    },
+    {
+      "method": "wide",
+      "separate_output_head_and_export_on_cpu": true,
+      "stage_weights_in_pinned_memory": true,
+      "batched_quantization": "auto",
+      "allocator_limit_mib": 1024,
+      "allocator_config": "max_split_size_mb:128",
+      "status": "ok",
+      "tensor_hash": "a656e9a21f5dfc8c90f8e3fc17eee50692693908c2d5c7cf06b9965e3eba7356",
+      "matches_reference": true,
+      "packed": 252,
+      "factored": 36,
+      "calls": {
+        "calibrate": 1216,
+        "propagate": 1216
+      },
+      "phase_peak_bytes": {
+        "load": 0,
+        "setup": 0,
+        "quantize": 819463168,
+        "export": 36176896
+      },
+      "config_sha256": "45c786e26eb057f3f4c6247c9287513cf571223178ad4ac5765816da6a9369b3",
+      "peak_reserved_bytes": 1063256064,
+      "writeback": true
+    },
+    {
+      "method": "wide",
+      "separate_output_head_and_export_on_cpu": true,
+      "stage_weights_in_pinned_memory": true,
+      "batched_quantization": "auto",
+      "allocator_limit_mib": 1280,
+      "allocator_config": "max_split_size_mb:128",
+      "status": "ok",
+      "tensor_hash": "a656e9a21f5dfc8c90f8e3fc17eee50692693908c2d5c7cf06b9965e3eba7356",
+      "matches_reference": true,
+      "packed": 252,
+      "factored": 36,
+      "calls": {
+        "calibrate": 1216,
+        "propagate": 1216
+      },
+      "phase_peak_bytes": {
+        "load": 0,
+        "setup": 0,
+        "quantize": 819463168,
+        "export": 36176896
+      },
+      "config_sha256": "45c786e26eb057f3f4c6247c9287513cf571223178ad4ac5765816da6a9369b3",
+      "peak_reserved_bytes": 1342177280,
+      "writeback": true
+    },
+    {
+      "method": "dense",
+      "separate_output_head_and_export_on_cpu": true,
+      "stage_weights_in_pinned_memory": true,
+      "batched_quantization": "auto",
+      "allocator_limit_mib": 1024,
+      "allocator_config": "max_split_size_mb:512",
+      "status": "out_of_memory",
+      "request_mib": 362.0,
+      "writeback": true
+    },
+    {
+      "method": "wide",
+      "separate_output_head_and_export_on_cpu": true,
+      "stage_weights_in_pinned_memory": true,
+      "batched_quantization": "auto",
+      "allocator_limit_mib": 1024,
+      "allocator_config": "max_split_size_mb:512",
+      "status": "ok",
+      "tensor_hash": "a656e9a21f5dfc8c90f8e3fc17eee50692693908c2d5c7cf06b9965e3eba7356",
+      "matches_reference": true,
+      "packed": 252,
+      "factored": 36,
+      "calls": {
+        "calibrate": 1216,
+        "propagate": 1216
+      },
+      "phase_peak_bytes": {
+        "load": 0,
+        "setup": 0,
+        "quantize": 819463168,
+        "export": 36176896
+      },
+      "config_sha256": "45c786e26eb057f3f4c6247c9287513cf571223178ad4ac5765816da6a9369b3",
+      "peak_reserved_bytes": 1063256064,
+      "writeback": true
+    },
+    {
+      "method": "wide",
+      "separate_output_head_and_export_on_cpu": true,
+      "stage_weights_in_pinned_memory": true,
+      "batched_quantization": "auto",
+      "allocator_limit_mib": 1024,
+      "allocator_config": "max_split_size_mb:512",
+      "status": "ok",
+      "tensor_hash": "a656e9a21f5dfc8c90f8e3fc17eee50692693908c2d5c7cf06b9965e3eba7356",
+      "matches_reference": true,
+      "packed": 252,
+      "factored": 36,
+      "calls": {
+        "calibrate": 1216,
+        "propagate": 1216
+      },
+      "phase_peak_bytes": {
+        "load": 0,
+        "setup": 0,
+        "quantize": 819463168,
+        "export": 36176896
+      },
+      "config_sha256": "45c786e26eb057f3f4c6247c9287513cf571223178ad4ac5765816da6a9369b3",
+      "peak_reserved_bytes": 1063256064,
+      "writeback": true
+    }
+  ]
+}
