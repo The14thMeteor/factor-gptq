@@ -16,6 +16,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import torch
+import torch.nn.functional as F
 from safetensors import safe_open
 from transformers import AutoConfig, AutoModelForCausalLM, AutoTokenizer
 
@@ -208,6 +209,67 @@ def convert(name, source, method, train, output, *, low_vram=False):
     )
 
 
+def _score_on_gpu(model, panels):
+    raw = {"official": [], "reserved": []}
+    for group in raw:
+        for ids in panels[group]:
+            x = torch.tensor([ids], device="cuda")
+            logits = model(input_ids=x, use_cache=False).logits[0, :-1]
+            loss = F.cross_entropy(logits.float(), x[0, 1:], reduction="none")
+            raw[group].append(loss.cpu().tolist())
+            del logits, loss
+    return raw
+
+
+def _score_by_layer(model, panels, device):
+    """Process all articles per block, caching intermediate activations on CPU."""
+    from compressed_tensors.offload import disable_offloading, set_onload_device
+    from llmcompressor.args.dataset_arguments import DatasetArguments
+    from llmcompressor.pipelines.cache import IntermediatesCache
+    from llmcompressor.pipelines.sequential.helpers import (
+        partition_subgraphs,
+        trace_graph,
+    )
+    from llmcompressor.utils.pytorch.module import get_no_split_params
+
+    set_onload_device(model, device)
+    # Subgraphs bypass the first-forward decompression hook on the root model.
+    model.hf_quantizer.compressor.decompress_model(model)
+    model.config.use_cache = False
+
+    raw = {"official": [], "reserved": []}
+    samples = [(group, ids) for group in raw for ids in panels[group]]
+    batches = [{"input_ids": torch.tensor([ids])} for _, ids in samples]
+    targets = [*get_no_split_params(model), "lm_head"]
+    graph, modules = trace_graph(
+        model, batches[0], targets, DatasetArguments().tracing_ignore
+    )
+    blocks = partition_subgraphs(model, graph, modules)
+    cache = IntermediatesCache.from_dataloader(batches, device)
+    for block in blocks[:-1]:
+        with disable_offloading():
+            for i, inputs in enumerate(cache.iter_prefetch(list(block.input_names))):
+                cache.update(i, block.forward(model, **inputs))
+                cache.delete(i, block.consumed_names)
+
+    head = blocks[-1]
+    with disable_offloading():
+        inputs = cache.iter_prefetch(list(head.input_names))
+        for (group, ids), batch in zip(samples, inputs, strict=True):
+            logits = head.forward(model, **batch).logits[0, :-1]
+            labels = torch.tensor(ids[1:], device=device)
+            # Limit FP32 loss buffers while the output head is on the GPU.
+            loss = torch.cat(
+                [
+                    F.cross_entropy(z.float(), y, reduction="none")
+                    for z, y in zip(logits.split(64), labels.split(64), strict=True)
+                ]
+            )
+            raw[group].append(loss.cpu().tolist())
+            del logits, loss
+    return raw, len(blocks) * len(samples)
+
+
 @torch.inference_mode()
 def score(name, folder, panels, *, offload=False):
     checkpoint = folder / "export"
@@ -232,25 +294,14 @@ def score(name, folder, panels, *, offload=False):
         raise ValueError(f"Incomplete reload: {info}")
     if type(model.hf_quantizer).__name__ != "CompressedTensorsHfQuantizer":
         raise ValueError("Expected compressed-tensors reload")
-    if offload:
-        from compressed_tensors.offload import set_onload_device
-
-        set_onload_device(model, "cuda:0")
     model.eval()
-    sums, raw = {}, {}
     start = time.perf_counter()
     torch.cuda.reset_peak_memory_stats()
-    for group in ("official", "reserved"):
-        raw[group] = []
-        for ids in panels[group]:
-            x = torch.tensor([ids], device="cuda")
-            logits = model(input_ids=x, use_cache=False).logits[0, :-1]
-            loss = torch.nn.functional.cross_entropy(
-                logits.float(), x[0, 1:], reduction="none"
-            )
-            raw[group].append(loss.cpu().tolist())
-            del logits, loss
-        sums[group] = [math.fsum(row) for row in raw[group]]
+    if offload:
+        raw, calls = _score_by_layer(model, panels, torch.device("cuda:0"))
+    else:
+        raw, calls = _score_on_gpu(model, panels), 0
+    sums = {key: [math.fsum(row) for row in rows] for key, rows in raw.items()}
     elapsed = time.perf_counter() - start
     with gzip.open(folder / "token-nll.json.gz", "xt", encoding="utf-8") as f:
         json.dump(raw, f, allow_nan=False)
@@ -258,7 +309,8 @@ def score(name, folder, panels, *, offload=False):
         tensors=ref["tensors"],
         offload_eval=offload,
         sums=sums,
-        forwards=sum(map(len, raw.values())),
+        forwards=0 if offload else sum(map(len, raw.values())),
+        subgraph_forwards=calls,
         seconds=elapsed,
         peak_bytes=torch.cuda.max_memory_allocated(),
         reserved_bytes=torch.cuda.max_memory_reserved(),

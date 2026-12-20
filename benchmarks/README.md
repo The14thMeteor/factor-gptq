@@ -4,7 +4,7 @@
 
 Run all commands from the repository root.
 
-## Recompute the published numbers
+## Replay the saved runs
 
 Replay runs offline on CPU with NumPy.
 
@@ -116,10 +116,12 @@ with `--low-vram`.
 
 ### Scoring with CPU offload
 
-Add `--offload-eval` to keep weights in host memory between modules
-during scoring. This reduces GPU memory at the cost of transferring
-weights for each article. The flag is independent of `--low-vram`.
-The benchmark still needs enough GPU memory to convert the dense baseline.
+With `--offload-eval`, each decoder block processes all articles before
+the next block moves to the GPU. LLM Compressor stores the intermediate
+activations in host memory. The benchmark computes cross-entropy in chunks
+of 64 tokens to limit FP32 memory use while the output head is on the GPU.
+The option is independent of `--low-vram`. You still need enough GPU
+memory for the dense conversion.
 
 ```sh
 python benchmarks/model.py qwen25-7b --download --low-vram --offload-eval --out runs/qwen7b-offload-eval
@@ -128,10 +130,15 @@ python benchmarks/model.py qwen25-7b --download --low-vram --offload-eval --out 
 To check this option, rescore each of the ten original CPU-offloaded
 exports in a fresh process on the same RTX 5090. Use the original
 `inputs.json` and `cold.json` files and a 4 GiB allocator limit. Keep
-the default attention implementation, BF16, one article per forward
-and the original order. Require identical per-token losses, article
-sums and perplexity bounds for the same checkpoint. Record failures.
+SDPA, BF16, one article per subgraph call and the original order.
+Require identical per-token losses, article sums and perplexity bounds
+for the same checkpoint. Record failures.
 Report scoring time and memory separately from conversion.
+
+Compare against the GPU-resident scores and the earlier implementation
+at `43bdcc0`, which transfers each weight for every article. Record
+whole-model and subgraph forward counts separately. Reusing the same
+articles checks numerical agreement with the original evaluation.
 
 ### Allocator limits
 
