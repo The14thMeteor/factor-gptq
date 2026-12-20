@@ -21,6 +21,12 @@ def main():
     p.add_argument(
         "--low-vram", action="store_true", help="keep inactive weights on CPU"
     )
+    p.add_argument(
+        "--allocator-limit-mib",
+        type=int,
+        metavar="MIB",
+        help="cap the PyTorch CUDA allocator, excluding the CUDA context",
+    )
     args = p.parse_args()
     if args.out.exists():
         p.error("--out must be a new directory")
@@ -39,6 +45,13 @@ def main():
         p.error(
             "Install the patched LLM Compressor described in integrations/llmcompressor"
         )
+    if args.allocator_limit_mib is not None:
+        total = torch.cuda.get_device_properties(0).total_memory
+        limit = args.allocator_limit_mib * 2**20
+        if not 0 < limit <= total:
+            p.error(f"--allocator-limit-mib must be between 1 and {total // 2**20}")
+        torch.cuda.set_per_process_memory_fraction(limit / total, 0)
+
     tokenizer = AutoTokenizer.from_pretrained(args.model, local_files_only=True)
     with args.text.open(encoding="utf-8") as file:
         lines = islice((s.strip() for s in file if s.strip()), 32)
