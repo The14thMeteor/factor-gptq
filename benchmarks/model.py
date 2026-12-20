@@ -68,13 +68,40 @@ def main():
     selection.add_argument(
         "--factor-only", action="store_true", help="skip the dense GPTQ baseline"
     )
-    parser.add_argument(
-        "--low-vram", action="store_true", help="offload weights during conversion"
+    selection.add_argument(
+        "--native-gptq",
+        action="store_true",
+        help="run LLM Compressor's own sequential GPTQ on a CPU-loaded model",
+    )
+    placement = parser.add_mutually_exclusive_group()
+    placement.add_argument(
+        "--low-vram",
+        action="store_true",
+        help="isolate the output layer and save on CPU",
+    )
+    placement.add_argument(
+        "--standard-offload",
+        action="store_true",
+        help="load on CPU, use pinned staging and save through oneshot",
     )
     parser.add_argument(
         "--offload-eval", action="store_true", help="offload weights during scoring"
     )
+    parser.add_argument(
+        "--one-module-at-a-time",
+        action="store_true",
+        help="disable memory-dependent GPTQ batching",
+    )
+    parser.add_argument(
+        "--allocator-limit-mib",
+        type=int,
+        help="cap each conversion and scoring process's CUDA allocator, in MiB",
+    )
     args = parser.parse_args()
+    if args.allocator_limit_mib is not None and args.allocator_limit_mib < 1:
+        parser.error("--allocator-limit-mib must be positive")
+    if args.native_gptq and args.low_vram:
+        parser.error("--native-gptq already loads on CPU and uses the native export")
     if args.warm_runs < 0:
         parser.error("--warm-runs must be nonnegative")
     root = args.out.resolve()
@@ -87,8 +114,12 @@ def main():
     inputs = prepare(args.model, source, corpus, args.download)
     root.mkdir(parents=True)
     (root / "inputs.json").write_text(json.dumps(inputs))
-    methods = ["wide"] if args.factor_only else ["dense", "wide"]
-    if args.all_layers:
+    methods = ["dense", "wide"]
+    if args.factor_only:
+        methods = ["wide"]
+    elif args.native_gptq:
+        methods = ["native"]
+    elif args.all_layers:
         methods.append("all")
     protocol = [
         HERE / n
@@ -106,7 +137,12 @@ def main():
         methods=methods,
         warm_runs=args.warm_runs,
         low_vram=args.low_vram,
+        standard_offload=args.standard_offload,
         offload_eval=args.offload_eval,
+        one_module_at_a_time=args.one_module_at_a_time,
+        allocator_limit_mib=args.allocator_limit_mib,
+        allocator_config=os.getenv("PYTORCH_ALLOC_CONF")
+        or os.getenv("PYTORCH_CUDA_ALLOC_CONF"),
     )
     (root / "protocol.json").write_text(json.dumps(record, indent=2))
     conversions = {m: [] for m in methods}
@@ -144,7 +180,7 @@ def main():
             / 2**20,
             host_peak_mib=max(r["host_peak_bytes"] for r in rows) / 2**20,
         )
-        if args.factor_only:
+        if len(methods) == 1:
             summary[m]["ppl"] = perplexities(scores[m]["sums"])
         elif m != "dense":
             summary[m]["quality"] = compare(scores["dense"]["sums"], scores[m]["sums"])

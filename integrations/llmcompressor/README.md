@@ -52,9 +52,58 @@ the next subgraph in pinned memory and runs it on CUDA. The
 output head from the last decoder block when possible, then removes the
 offload hooks so embedding comparison and saving run on CPU.
 
-Omit `--low-vram` to keep the model on the GPU. Both modes cache
+`--standard-offload` also loads weights from CPU using pinned memory.
+It keeps the default subgraphs and lets `oneshot` save the model. Use
+the two patches below to avoid copying the output weights to the GPU
+during calibration and embedding comparison.
+
+```sh
+python examples/compress.py ./Qwen3-4B ./calibration.txt --standard-offload --out runs/qwen-standard
+```
+
+Without either option the model stays on GPU. All three modes cache
 intermediate activations on CPU. Use `--dense` to disable the Hessian
 approximation independently of weight placement.
+
+### Keep the output projection on CPU
+
+During calibration LLM Compressor usually skips the final vocabulary
+projection. Its weights can still take up GPU memory when the last block
+loads. The optional [output-head patch](output-head.patch) leaves them on
+CPU until something reads them. It applies to the pinned revision with or
+without Factor GPTQ.
+
+```sh
+git -C ../llm-compressor apply --check ../factor-gptq/integrations/llmcompressor/output-head.patch
+git -C ../llm-compressor apply ../factor-gptq/integrations/llmcompressor/output-head.patch
+```
+
+Run the same `--low-vram` command. The patch uses the model's output
+embedding accessor, so the module name can vary. It handles ordinary
+CPU-offloaded `torch.nn.Linear` heads in a single process. A head targeted
+for quantization, registered for restructuring or using forward hooks
+loads as usual. Scoring still runs the real output projection.
+
+See the [paired results](../../docs/results.md#output-projection) and
+[reproduction steps](../../benchmarks/README.md#output-projection).
+
+### Compare embeddings on CPU during export
+
+Before saving, LLM Compressor compares the input and output embeddings
+to see whether they can share storage. The optional
+[export patch](embedding-save.patch) compares them on CPU when both
+use a single-process CPU cache. It keeps the same equality check and
+works independently of the calibration patch.
+
+```sh
+git -C ../llm-compressor apply --check ../factor-gptq/integrations/llmcompressor/embedding-save.patch
+git -C ../llm-compressor apply ../factor-gptq/integrations/llmcompressor/embedding-save.patch
+```
+
+This helps when using `oneshot(output_dir=...)`. In a
+[data-free W4A16 run](../../docs/results.md#data-free-quantization)
+on Qwen2.5-7B, peak allocation fell from 2,600 to 1,040 MiB. The
+`--low-vram` example already moves the model to CPU before saving.
 
 ### Limiting the CUDA allocator
 
@@ -69,8 +118,10 @@ python examples/compress.py ./Qwen2.5-7B ./calibration.txt --low-vram --allocato
 The CUDA context and other allocations can take the process above this
 limit. A lower cap can cause an out-of-memory error. On an RTX 5090
 under Windows, a 3 GiB cap worked for fixed-length calibration windows.
-With [variable-length inputs](../../docs/results.md#dedicated-gpu-memory-on-windows),
-the same cap required the [writeback patch](#optional-writeback-patch).
+With [variable-length text](../../docs/results.md#variable-length-text-on-the-rtx-5090)
+and automatic batching, `--low-vram` also needed the
+[writeback patch](#optional-writeback-patch). At the same cap,
+`--standard-offload` needed the calibration, export and writeback patches.
 By default, the script leaves the allocator unchanged.
 
 ### Module batching
@@ -80,6 +131,13 @@ free GPU memory. This can change the rounded weights even with the same
 seed and input. To quantize one module at a time, pass
 `--one-module-at-a-time` to `examples/compress.py` or set
 `batched_quantization=1` in `GPTQModifier`.
+
+The following command finished at 3 GiB on the same text with only
+the Factor GPTQ patch. Its weights differed from the automatic run.
+
+```sh
+python examples/compress.py ./Qwen2.5-7B ./calibration.txt --low-vram --one-module-at-a-time --allocator-limit-mib 3072 --out runs/qwen7b-single
+```
 
 On a [10 GB RTX 3080](../../docs/results.md#variable-length-calibration),
 this setting gave identical exports with 3,070 and 4,094 MiB free.
@@ -105,19 +163,49 @@ now release temporary buffers earlier.
 ## Recipe options
 
 For an existing `oneshot` call, pass the following modifier as `recipe`.
+This example uses Qwen3-4B's MLP width and looks up the output layer
+by module identity.
 
 ```python
 from llmcompressor.modifiers.gptq import GPTQModifier
 
+head = model.get_output_embeddings()
+head_name = next(name for name, module in model.named_modules() if module is head)
 recipe = GPTQModifier(
     targets="Linear",
-    ignore=["lm_head"],
+    ignore=[head_name],
     scheme="W4A16",
     hessian_rank=128,
-    hessian_min_width=9728,
+    hessian_min_width=model.config.intermediate_size,
     hessian_seed=20261127,
 )
 ```
+
+With both the [calibration](#keep-the-output-projection-on-cpu) and
+[export](#compare-embeddings-on-cpu-during-export) patches, use the
+standard sequential pipeline. Load `model` on CPU and supply a
+`DataLoader` with one tokenized example per batch. LLM Compressor
+handles the output projection and saves the checkpoint.
+
+```python
+from llmcompressor import oneshot
+
+oneshot(
+    model=model,
+    processor=tokenizer,
+    recipe=recipe,
+    dataset=loader,
+    pipeline="sequential",
+    num_calibration_samples=len(loader),
+    max_seq_length=256,
+    shuffle_calibration_samples=False,
+    stage_weights_in_pinned_memory=True,
+    output_dir="runs/quantized",
+)
+```
+
+For a different architecture, set `hessian_min_width` to the input
+width of the layers you want to quantize with Factor GPTQ.
 
 | Option | Default | Meaning |
 | --- | ---: | --- |
@@ -148,11 +236,20 @@ from the LLM Compressor checkout. Some tests need Hub fixtures, two CUDA
 devices or an Intel XPU. The [reported runs](../../docs/results.md) used
 local fixtures and `USE_HUB_KERNELS=NO`.
 
+Each optional patch includes its own regression test. From the LLM
+Compressor checkout, run the command for the patch you installed.
+
+```sh
+python -m pytest -q tests/llmcompressor/pipelines/sequential/test_restructure.py::test_disabled_head_onload
+python -m pytest -q tests/llmcompressor/transformers/compression/test_compress_tensor_utils.py::test_retie_cpu_embeddings_without_onloading
+```
+
 ## Patch contents
 
 [export.py](export.py) combines [adapter.patch](adapter.patch), the
 [solver](../../src/factor_gptq/factor.py) and the [tests](tests) into a
 UTF-8 patch with LF line endings. It requires a new output file.
+The calibration and export patches are distributed separately.
 
 To update the adapter, edit the upstream checkout and save the diff with
 `git diff --output`. Exclude `factor.py` and the two `test_factor_*.py`

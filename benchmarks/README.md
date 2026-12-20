@@ -115,6 +115,82 @@ Scoring loads the full model onto the GPU in a separate process by default.
 For conversion alone, use [compress.py](../integrations/llmcompressor/README.md)
 with `--low-vram`.
 
+### Output projection
+
+Run `python benchmarks/compare_head.py` to check the patch files,
+calibration reads and [saved results](../results/2026-12-21-head/pairs.json.gz).
+The script prints peak allocated and reserved MiB from loading through
+export. It also checks the standard pipeline's outputs and the
+[allocator limits](../results/2026-12-21-head/cli.json) for conversion
+and scoring. The archive includes per-window loss sums and hashes of
+the uncompressed per-token loss files.
+
+`stock` denotes native GPTQ with automatic batching, `one` runs one
+module at a time, and `factor` uses Factor GPTQ with `--low-vram`.
+Each comparison starts from the unmodified implementation of that
+method. The suffix identifies the calibration patch (`head`), the
+export patch (`save`) or both patches (`both`).
+
+To repeat the [native GPTQ comparison](../docs/results.md#output-projection),
+start with a clean, editable install of [LLM Compressor at `6bb3b35`](https://github.com/vllm-project/llm-compressor/commit/6bb3b356bc3e71237e5aa63653a4122aba69d22d).
+The benchmark uses a CPU-loaded model, LLM Compressor's default subgraph
+boundaries and its own export path. It needs no Factor GPTQ patch.
+
+```sh
+python benchmarks/model.py qwen25-7b --download --native-gptq --offload-eval --out runs/head-before
+git -C ../llm-compressor apply ../factor-gptq/integrations/llmcompressor/output-head.patch
+python benchmarks/model.py qwen25-7b --download --native-gptq --offload-eval --out runs/head-after
+python benchmarks/compare_head.py runs/head-before runs/head-after
+```
+
+Use `--warm-runs 3` for three additional conversions or
+`--one-module-at-a-time` to disable automatic batching. Apply the same
+options to both runs. For the Factor GPTQ comparison, install the
+[Factor patch](../integrations/llmcompressor/README.md#installation) on
+both sides and replace `--native-gptq` with `--factor-only --low-vram`.
+This mode uses a separate output subgraph and saves on CPU.
+
+To isolate [embedding comparison during export](../integrations/llmcompressor/README.md#compare-embeddings-on-cpu-during-export),
+use `embedding-save.patch` in place of `output-head.patch`. To measure
+both changes together, apply both patches before the second run.
+
+The [data-free example](../results/2026-12-21-head/datafree.py) shows the
+effect of `embedding-save.patch` alone. It uses LLM Compressor's
+`QuantizationModifier` with no calibration dataset. Run it in a fresh
+process on the original checkout and again with only the export patch.
+Use a new output directory each time. Omit the final argument to remove
+the 2 GiB PyTorch allocator limit.
+
+```sh
+python results/2026-12-21-head/datafree.py ./Qwen2.5-7B runs/datafree-7b 2048
+```
+
+To reproduce the [3 GiB Factor GPTQ run](../docs/results.md#factor-gptq-with-the-standard-pipeline),
+install the Factor GPTQ patch and both optional patches. Use the default
+allocator. `--standard-offload` loads the model on CPU and stages weights
+in pinned memory. It keeps the default subgraphs and saves via `oneshot`.
+
+```sh
+python benchmarks/model.py qwen25-7b --download --factor-only --standard-offload --offload-eval --allocator-limit-mib 3072 --out runs/standard-3g
+```
+
+For an uncapped control, omit `--allocator-limit-mib 3072` and change
+`--out`. Compare the two directories with `compare_head.py`. Hold
+the allocator settings fixed when comparing different patches.
+
+For the [variable-length runs](../docs/results.md#variable-length-text-on-the-rtx-5090),
+use `runs/standard-3g/inputs.json` and the
+[text preparation steps](../results/2026-12-21/README.md#text-export-example).
+The example tokenizes the text again, yielding 247–256 tokens per line.
+
+```sh
+python examples/compress.py ./Qwen2.5-7B ./calibration.txt --standard-offload --allocator-limit-mib 4096 --out runs/text-4g
+```
+
+Repeat with `3072` and a fresh output directory for each set of patches.
+Compare files only within the same batching policy. To repeat the
+single-module trials, add `--one-module-at-a-time` to both commands.
+
 ### Scoring with CPU offload
 
 With `--offload-eval`, each decoder block processes all articles before
@@ -153,20 +229,19 @@ articles checks numerical agreement with the original evaluation.
 
 ### Allocator limits
 
-The [allocator tests](../docs/results.md#allocator-limits) used fresh
-processes. To set a 4 GiB limit in a conversion or scoring worker, run
-this before loading the model.
+Use `--allocator-limit-mib 4096` for a 4 GiB cap. The conversion and
+scoring processes each call `torch.cuda.set_per_process_memory_fraction`
+with the same limit. The CUDA context and other GPU allocations can
+use additional memory. Some [earlier controls](../docs/results.md#allocator-limits-on-qwen25-7b)
+capped only the conversion process. Set `PYTORCH_ALLOC_CONF` before
+starting Python for runs that specify it.
 
-```python
-import torch
-
-total = torch.cuda.get_device_properties(0).total_memory
-torch.cuda.set_per_process_memory_fraction(4 * 1024**3 / total, 0)
-```
-
-This limits PyTorch's allocator. Other GPU allocations, including the
-CUDA context, can take additional memory. Set `PYTORCH_ALLOC_CONF` before
-starting Python only for the runs that specify it.
+To repeat the [7 GiB comparison](../docs/results.md#allocator-limits-on-qwen25-7b),
+set `PYTORCH_ALLOC_CONF=max_split_size_mb:512` for both native GPTQ
+runs and add `--one-module-at-a-time --allocator-limit-mib 7168`.
+The original implementation ran out of memory in the final decoder
+block. Compare the patched run with an uncapped run using the same
+batching policy. Each worker writes a log even if conversion fails.
 
 For the [Windows measurements](../docs/results.md#dedicated-gpu-memory-on-windows),
 we sampled `GPU Process Memory(pid_<worker>_*)\Dedicated Usage` for the

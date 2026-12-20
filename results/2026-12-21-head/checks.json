@@ -1,0 +1,1757 @@
+{
+  "base": "6bb3b356bc3e71237e5aa63653a4122aba69d22d",
+  "gpu": "NVIDIA GeForce RTX 5090, 617.14, 32607 MiB",
+  "compat": {
+    "protocol": "BF16 SDPA. Synthetic tokens, seed 20261221. Calibrate 8 x 64, batch size 1. One separate 17-token forward on GPU after the run. State and logits SHA256. No packing or export. SciBERT W4A16 GPTQ excludes the decoder. GPT-2 W4A16 GPTQ targets only lm_head. OLMoE static W8A8 QuantizationModifier targets only attention projections.",
+    "cases": {
+      "scibert": {
+        "id": "allenai/scibert_scivocab_uncased",
+        "revision": "24f92d32b1bfb0bcaf9ab193ff3ad01e87732fc1",
+        "files": {
+          "config.json": "488e7dbd68e27a38337ecb16358810da6df4226ac3b8880a0fde44bfdc37ccf0",
+          "pytorch_model.bin": "e492944d88ac97dee6baa547671d3c526a3d067676883efb058311f4e5882e1a",
+          "vocab.txt": "f0a650346e51ede8996710f79ba65d83fdb8da05b159f17037b74ba4e3a36c6f"
+        },
+        "parent": {
+          "model": "scibert",
+          "seed": 20261221,
+          "head": "cls.predictions.decoder",
+          "weight": [
+            31090,
+            768
+          ],
+          "tied": true,
+          "bias": true,
+          "model_class": "BertForMaskedLM",
+          "head_class": "Linear",
+          "head_input": "28153ecd058c99cdad45de573dfb91130a740fca80a4713db532a40161a65b7f",
+          "gpu": "NVIDIA GeForce RTX 5090",
+          "missing": [],
+          "unexpected": [
+            "bert.pooler.dense.bias",
+            "bert.pooler.dense.weight",
+            "cls.seq_relationship.bias",
+            "cls.seq_relationship.weight"
+          ],
+          "probe_script": "92a67cc8600e460fc2ff90ce6dbc76d1793149d2e4d6addf5e317968f0a39e1e",
+          "offload": "665cda7bf28e4bd81280018542122268ea9b3e7db6caf9904c6381d60a84c16a",
+          "calibration": "29ec327e6d8910d7251159fecdf89a448e2d4a14ef7d86de5126669a9b15ed75",
+          "probe": "f81685ea1d4cfe1bccca46847ab9e48aecb1a68be6f180aea1778e30f1d21d4c",
+          "recipe": "GPTQModifier",
+          "seconds": 19.188857300003292,
+          "allocated": 268206080,
+          "reserved": 314572800,
+          "activity": [
+            {
+              "target": false,
+              "reads": [
+                [
+                  47754240,
+                  "cuda:0"
+                ],
+                [
+                  62180,
+                  "cuda:0"
+                ]
+              ],
+              "weight": "cuda:0"
+            }
+          ],
+          "calls": {
+            "calibrate": 112,
+            "propagate": 112
+          },
+          "selected": 73,
+          "tied_after": false,
+          "head_final": "28153ecd058c99cdad45de573dfb91130a740fca80a4713db532a40161a65b7f",
+          "states": "2d04c4f857890797574d401e67b02938ef525473ab18768803fb49cf16c32cc0",
+          "tensors": 350,
+          "logits": "69fb754131a5ec7d00ce49400c9793d212dcbd69002d783e1186bf80665c8f7f",
+          "probe_peak": 324747776
+        },
+        "head": {
+          "model": "scibert",
+          "seed": 20261221,
+          "head": "cls.predictions.decoder",
+          "weight": [
+            31090,
+            768
+          ],
+          "tied": true,
+          "bias": true,
+          "model_class": "BertForMaskedLM",
+          "head_class": "Linear",
+          "head_input": "28153ecd058c99cdad45de573dfb91130a740fca80a4713db532a40161a65b7f",
+          "gpu": "NVIDIA GeForce RTX 5090",
+          "missing": [],
+          "unexpected": [
+            "bert.pooler.dense.bias",
+            "bert.pooler.dense.weight",
+            "cls.seq_relationship.bias",
+            "cls.seq_relationship.weight"
+          ],
+          "probe_script": "92a67cc8600e460fc2ff90ce6dbc76d1793149d2e4d6addf5e317968f0a39e1e",
+          "offload": "314b5fc059814c17842f3767cc0785c618cbe4be58a1406037930257b66deb83",
+          "calibration": "29ec327e6d8910d7251159fecdf89a448e2d4a14ef7d86de5126669a9b15ed75",
+          "probe": "f81685ea1d4cfe1bccca46847ab9e48aecb1a68be6f180aea1778e30f1d21d4c",
+          "recipe": "GPTQModifier",
+          "seconds": 19.084193999995477,
+          "allocated": 219909120,
+          "reserved": 266338304,
+          "activity": [
+            {
+              "target": false,
+              "reads": [],
+              "weight": "cpu"
+            }
+          ],
+          "calls": {
+            "calibrate": 112,
+            "propagate": 112
+          },
+          "selected": 73,
+          "tied_after": false,
+          "head_final": "28153ecd058c99cdad45de573dfb91130a740fca80a4713db532a40161a65b7f",
+          "states": "2d04c4f857890797574d401e67b02938ef525473ab18768803fb49cf16c32cc0",
+          "tensors": 350,
+          "logits": "69fb754131a5ec7d00ce49400c9793d212dcbd69002d783e1186bf80665c8f7f",
+          "probe_peak": 324747776
+        }
+      },
+      "gpt2": {
+        "id": "openai-community/gpt2",
+        "revision": "607a30d783dfa663caf39e06633721c8d4cfcd7e",
+        "files": {
+          "config.json": "0daed7749b4f02b8f76240d5444551d7b08712dab4d0adb8239c56ba823bb7b4",
+          "generation_config.json": "ed0b32ac72c0f5f44a719abb2d7786ea5146c871f83717b7f2018065954de02b",
+          "merges.txt": "1ce1664773c50f3e0cc8842619a93edc4624525b728b188a9e0be33b7726adc5",
+          "model.safetensors": "248dfc3911869ec493c76e65bf2fcf7f615828b0254c12b473182f0f81d3a707",
+          "tokenizer.json": "8414cab924d8b9b33013f0d221c5862f365ee9be39c5c2bfae8a5a9e970478a6",
+          "tokenizer_config.json": "5e04eb606e3a1583530a42e36c2a6b6615c86f34fe77e44d9ddeb43ff940931f",
+          "vocab.json": "196139668be63f3b5d6574427317ae82f612a97c5d1cdaf36ed2256dbf636783"
+        },
+        "parent": {
+          "model": "gpt2",
+          "seed": 20261221,
+          "head": "lm_head",
+          "weight": [
+            50257,
+            768
+          ],
+          "tied": true,
+          "bias": false,
+          "model_class": "GPT2LMHeadModel",
+          "head_class": "Linear",
+          "head_input": "1daa345440f30cd2023e9196e4f718bfc5cc79caa77c53faae39c1a6f242d9f2",
+          "gpu": "NVIDIA GeForce RTX 5090",
+          "missing": [],
+          "unexpected": [],
+          "probe_script": "92a67cc8600e460fc2ff90ce6dbc76d1793149d2e4d6addf5e317968f0a39e1e",
+          "offload": "665cda7bf28e4bd81280018542122268ea9b3e7db6caf9904c6381d60a84c16a",
+          "calibration": "180534222d96dc68937644b097194d394fd7086f027c6f716f04a228ad1eaf17",
+          "probe": "bc5407c1a6ffac344497aa3319519931aaa3fe19d2203c8ac8fffcab5669feee",
+          "recipe": "GPTQModifier",
+          "seconds": 18.30900329999713,
+          "allocated": 620510208,
+          "reserved": 731906048,
+          "activity": [
+            {
+              "target": true,
+              "reads": [
+                [
+                  77194752,
+                  "cuda:0"
+                ]
+              ],
+              "weight": "cuda:0"
+            }
+          ],
+          "calls": {
+            "calibrate": 104,
+            "propagate": 104
+          },
+          "selected": 1,
+          "tied_after": false,
+          "head_final": "cab0a0cb4cd379ebff814dbbe7aa4bcfd6c0cf6c9497265355d36d6b6f5e8b23",
+          "states": "8ef56ae885c69f48d6a96dd57c4c8a3ec9c625e7f8fa66131e7c86181fe76be9",
+          "tensors": 151,
+          "logits": "6421057c48b1caa889ae0e3c07e9ad397ac8bc659fa1b61a3c91701fc6ad5fa7",
+          "probe_peak": 672884224
+        },
+        "head": {
+          "model": "gpt2",
+          "seed": 20261221,
+          "head": "lm_head",
+          "weight": [
+            50257,
+            768
+          ],
+          "tied": true,
+          "bias": false,
+          "model_class": "GPT2LMHeadModel",
+          "head_class": "Linear",
+          "head_input": "1daa345440f30cd2023e9196e4f718bfc5cc79caa77c53faae39c1a6f242d9f2",
+          "gpu": "NVIDIA GeForce RTX 5090",
+          "missing": [],
+          "unexpected": [],
+          "probe_script": "92a67cc8600e460fc2ff90ce6dbc76d1793149d2e4d6addf5e317968f0a39e1e",
+          "offload": "314b5fc059814c17842f3767cc0785c618cbe4be58a1406037930257b66deb83",
+          "calibration": "180534222d96dc68937644b097194d394fd7086f027c6f716f04a228ad1eaf17",
+          "probe": "bc5407c1a6ffac344497aa3319519931aaa3fe19d2203c8ac8fffcab5669feee",
+          "recipe": "GPTQModifier",
+          "seconds": 18.35336180000013,
+          "allocated": 620510208,
+          "reserved": 731906048,
+          "activity": [
+            {
+              "target": true,
+              "reads": [
+                [
+                  77194752,
+                  "cuda:0"
+                ]
+              ],
+              "weight": "cuda:0"
+            }
+          ],
+          "calls": {
+            "calibrate": 104,
+            "propagate": 104
+          },
+          "selected": 1,
+          "tied_after": false,
+          "head_final": "cab0a0cb4cd379ebff814dbbe7aa4bcfd6c0cf6c9497265355d36d6b6f5e8b23",
+          "states": "8ef56ae885c69f48d6a96dd57c4c8a3ec9c625e7f8fa66131e7c86181fe76be9",
+          "tensors": 151,
+          "logits": "6421057c48b1caa889ae0e3c07e9ad397ac8bc659fa1b61a3c91701fc6ad5fa7",
+          "probe_peak": 672884224
+        }
+      },
+      "olmoe": {
+        "id": "allenai/OLMoE-1B-7B-0924-Instruct",
+        "revision": "7f1c97f440f06ce36705e4f2b843edb5925f4498",
+        "files": {
+          "config.json": "42ea6f5fe31e9243290ba3c348a4ad615b88a6fbc6e10544e21a87b6dff5da6c",
+          "generation_config.json": "77cf3f0caaa5e6d6972d910c70ca03f64fc47eccb4374082bdc8fc7b2c524a45",
+          "model-00001-of-00003.safetensors": "6c79ac0487c3f23e8ee3d38752197d1e4a1a39d6c1438ec5fd7862874bb19321",
+          "model-00002-of-00003.safetensors": "b58ca7a9f28f35d76b56b0ec40fc46c356fd84ccf078083b251a3ad6a2da9a35",
+          "model-00003-of-00003.safetensors": "e93653ed509223e63eabae6f72ac8ea5a41115c5c7785574b9b2068ca0961c45",
+          "model.safetensors.index.json": "0e2e1e0d8d357ac7af817cff28410c3dbad398f060c517a433e4076b2aae5579",
+          "special_tokens_map.json": "cf22141a130514760f6280166b8d1c9a56610578188aad0790eb6eaf6ea1eb08",
+          "tokenizer.json": "b1fb1517c84c6d516ff43adcebe7a1986ce7ed3e2533dc2c22b40337d2d24167",
+          "tokenizer_config.json": "d3079f9c26a02fd28ee8d9bdfea4e96da7f5e803e06707ec8d1511acaaac7864"
+        },
+        "parent": {
+          "model": "olmoe",
+          "seed": 20261221,
+          "head": "lm_head",
+          "weight": [
+            50304,
+            2048
+          ],
+          "tied": false,
+          "bias": false,
+          "model_class": "OlmoeForCausalLM",
+          "head_class": "Linear",
+          "head_input": "9e8628a6ccc142b22281b4b3bc841e0079098721170da9044f5dbc4c3919329e",
+          "gpu": "NVIDIA GeForce RTX 5090",
+          "missing": [],
+          "unexpected": [],
+          "probe_script": "92a67cc8600e460fc2ff90ce6dbc76d1793149d2e4d6addf5e317968f0a39e1e",
+          "offload": "665cda7bf28e4bd81280018542122268ea9b3e7db6caf9904c6381d60a84c16a",
+          "calibration": "d87ee8964bfb7c35109a3057a0325bc326a97c0daede1d3a0c3c1deee5274337",
+          "probe": "7ed37e1001cabfd5dbcf3f0a38881b64fca261b00eeee8678583865337aca2b6",
+          "recipe": "QuantizationModifier",
+          "seconds": 57.202097699999285,
+          "allocated": 1884904960,
+          "reserved": 1939865600,
+          "activity": [
+            {
+              "target": false,
+              "reads": [
+                [
+                  206045184,
+                  "cuda:0"
+                ]
+              ],
+              "weight": "cuda:0"
+            }
+          ],
+          "calls": {
+            "calibrate": 136,
+            "propagate": 136
+          },
+          "selected": 64,
+          "tied_after": false,
+          "head_final": "9e8628a6ccc142b22281b4b3bc841e0079098721170da9044f5dbc4c3919329e",
+          "states": "8a40498f24c15e84b52c69591e1340f15a37b53e361dded040cb430927215397",
+          "tensors": 3475,
+          "logits": "34eda5a5e7d5dbd51b5bdd639f58337f6f3cef29ea09044dc9467222d43d0b04",
+          "probe_peak": 13908550144
+        },
+        "head": {
+          "model": "olmoe",
+          "seed": 20261221,
+          "head": "lm_head",
+          "weight": [
+            50304,
+            2048
+          ],
+          "tied": false,
+          "bias": false,
+          "model_class": "OlmoeForCausalLM",
+          "head_class": "Linear",
+          "head_input": "9e8628a6ccc142b22281b4b3bc841e0079098721170da9044f5dbc4c3919329e",
+          "gpu": "NVIDIA GeForce RTX 5090",
+          "missing": [],
+          "unexpected": [],
+          "probe_script": "92a67cc8600e460fc2ff90ce6dbc76d1793149d2e4d6addf5e317968f0a39e1e",
+          "offload": "314b5fc059814c17842f3767cc0785c618cbe4be58a1406037930257b66deb83",
+          "calibration": "d87ee8964bfb7c35109a3057a0325bc326a97c0daede1d3a0c3c1deee5274337",
+          "probe": "7ed37e1001cabfd5dbcf3f0a38881b64fca261b00eeee8678583865337aca2b6",
+          "recipe": "QuantizationModifier",
+          "seconds": 55.55141179999919,
+          "allocated": 1679343104,
+          "reserved": 1939865600,
+          "activity": [
+            {
+              "target": false,
+              "reads": [],
+              "weight": "cpu"
+            }
+          ],
+          "calls": {
+            "calibrate": 136,
+            "propagate": 136
+          },
+          "selected": 64,
+          "tied_after": false,
+          "head_final": "9e8628a6ccc142b22281b4b3bc841e0079098721170da9044f5dbc4c3919329e",
+          "states": "8a40498f24c15e84b52c69591e1340f15a37b53e361dded040cb430927215397",
+          "tensors": 3475,
+          "logits": "34eda5a5e7d5dbd51b5bdd639f58337f6f3cef29ea09044dc9467222d43d0b04",
+          "probe_peak": 13908550144
+        }
+      }
+    }
+  },
+  "distributed": {
+    "backend": "Gloo on CPU",
+    "model_checks": {
+      "protocol": "Extra CPU diagnostics outside the upstream GPU launchers. Two Gloo ranks, seeds 42, one thread per rank. Call the original bodies of test_all_restructures_distributed for the tiny Qwen3 MoE model and test_distributed_checkpoint_roundtrip for Llama on the parent and both patches. Each sequential state matches across ranks and versions within each setting. The digest covers names, dtypes, shapes and per-tensor SHA256 values.",
+      "harness_sha256": "6f42eed786ab2adc0547b1ea41c2d926c3bc7f59ac7d95e5bd64e91ac5ee11b1",
+      "checkpoint_roundtrip": "pass",
+      "independent_controls": "Both single-patch builds also matched the recorded sequential state digests, reference mismatch counts and checkpoint round trips on both ranks in all four settings.",
+      "default": {
+        "unpacked": {
+          "state_entries": 74,
+          "matched_sequential_sha256": "06b20c60da22e23542f6ed586d52aa10c342917540b2b3004c13d9e012433f8d",
+          "reference_sha256": {
+            "baseline": "b0cd1f4aa62d90797caa285d4b02a1f94d3b6a4a2f575b6439cd182e6ca5b34f",
+            "combined": "a50cc710bd2017fa0e7edc0c487c4ccb3c6b4153e01775f5c2c87d96c0df368a"
+          },
+          "entries_different_from_reference": 20
+        },
+        "recompressed": {
+          "state_entries": 74,
+          "matched_sequential_sha256": "05ba167fcd72d9472dc611364bb15470e7abddde85e48cef33484c22d25ad776",
+          "reference_sha256": {
+            "baseline": "3eee0a3768192a6c397bdadff3d0fb33a0a7e019e05c19e759c10bb39a1c0ec0",
+            "combined": "3eee0a3768192a6c397bdadff3d0fb33a0a7e019e05c19e759c10bb39a1c0ec0"
+          },
+          "entries_different_from_reference": 16
+        }
+      },
+      "control": "Set skip_cpu=False only on GPTQ's broadcast_qparams_and_cleanup in the test processes. Both MoE comparisons pass. No change to the patches.",
+      "control_sha256": "1985ad75b390390cf69e23c6b2ec8333c3e79c9c8a7d3b147a98bda6310a9ed3",
+      "explicit_broadcast": {
+        "unpacked": {
+          "state_entries": 74,
+          "matched_sequential_sha256": "5adb34536bae939a6ca4d18e0118a53bd9137c71130ea0cbd2c8e8bbfd096274",
+          "reference_sha256": {
+            "baseline": "5adb34536bae939a6ca4d18e0118a53bd9137c71130ea0cbd2c8e8bbfd096274",
+            "combined": "5adb34536bae939a6ca4d18e0118a53bd9137c71130ea0cbd2c8e8bbfd096274"
+          },
+          "entries_different_from_reference": 0
+        },
+        "recompressed": {
+          "state_entries": 74,
+          "matched_sequential_sha256": "3eee0a3768192a6c397bdadff3d0fb33a0a7e019e05c19e759c10bb39a1c0ec0",
+          "reference_sha256": {
+            "baseline": "3eee0a3768192a6c397bdadff3d0fb33a0a7e019e05c19e759c10bb39a1c0ec0",
+            "combined": "3eee0a3768192a6c397bdadff3d0fb33a0a7e019e05c19e759c10bb39a1c0ec0"
+          },
+          "entries_different_from_reference": 0
+        }
+      }
+    },
+    "patches": [
+      "head",
+      "save"
+    ],
+    "script": "3ec275f10f01b29550267945135b40352002c1a6579beed5c61f5354c13d407b",
+    "ranks": [
+      {
+        "rank": 0,
+        "cache": "DistributedCPUCache",
+        "calib_reads": 1,
+        "save_reads": 1,
+        "logits_match": true,
+        "tied": true
+      },
+      {
+        "rank": 1,
+        "cache": "DistributedCPUCache",
+        "calib_reads": 1,
+        "save_reads": 1,
+        "logits_match": true,
+        "tied": true
+      }
+    ]
+  },
+  "allocator": {
+    "protocol": "Qwen2.5-7B, native GPTQ, batched_quantization=1, per-process CUDA allocator limit during conversion only. Reload and score in a separate uncapped process.",
+    "runs": [
+      {
+        "limit_mib": 7168,
+        "variant": "parent",
+        "status": "oom",
+        "error": "CUDA out of memory. Tried to allocate 1.34 GiB",
+        "last_attempt": "1 module(s): ['model.layers.0.mlp.down_proj']",
+        "attempt_count": 7,
+        "trace": [
+          [
+            "base.py",
+            "compress_module_list"
+          ],
+          [
+            "gptq_quantize.py",
+            "quantize_weight"
+          ],
+          [
+            "helpers.py",
+            "factorize_hessian"
+          ]
+        ],
+        "log_sha256": "1ab88193d3c5deeda6bdfa2fb2619c492186e9486b0548337125728d208cb804"
+      },
+      {
+        "limit_mib": 7168,
+        "variant": "head",
+        "status": "oom",
+        "error": "CUDA out of memory. Tried to allocate 1.34 GiB",
+        "last_attempt": "1 module(s): ['model.layers.0.mlp.down_proj']",
+        "attempt_count": 7,
+        "trace": [
+          [
+            "base.py",
+            "compress_module_list"
+          ],
+          [
+            "gptq_quantize.py",
+            "quantize_weight"
+          ],
+          [
+            "helpers.py",
+            "factorize_hessian"
+          ]
+        ],
+        "log_sha256": "53faf941fb09dfc236d2d17882298e2e1272469dd6c0dbbaeaec23de63131fa3"
+      },
+      {
+        "limit_mib": 7424,
+        "variant": "parent",
+        "status": "oom",
+        "error": "CUDA out of memory. Tried to allocate 1.34 GiB",
+        "last_attempt": "1 module(s): ['model.layers.0.mlp.down_proj']",
+        "attempt_count": 7,
+        "trace": [
+          [
+            "base.py",
+            "compress_module_list"
+          ],
+          [
+            "gptq_quantize.py",
+            "quantize_weight"
+          ],
+          [
+            "helpers.py",
+            "factorize_hessian"
+          ]
+        ],
+        "log_sha256": "96d8848b655b21141527d592fd84ac8aa4329631ee39bdba0d6320a05c35b723"
+      },
+      {
+        "limit_mib": 7424,
+        "variant": "head",
+        "status": "oom",
+        "error": "CUDA out of memory. Tried to allocate 1.34 GiB",
+        "last_attempt": "1 module(s): ['model.layers.0.mlp.down_proj']",
+        "attempt_count": 7,
+        "trace": [
+          [
+            "base.py",
+            "compress_module_list"
+          ],
+          [
+            "gptq_quantize.py",
+            "quantize_weight"
+          ],
+          [
+            "helpers.py",
+            "factorize_hessian"
+          ]
+        ],
+        "log_sha256": "5c4b35a535e437f60b55b7a5d8d3959f236b50ffd9d770c3b612e69ba9e20a9c"
+      },
+      {
+        "limit_mib": 7680,
+        "variant": "parent",
+        "status": "oom",
+        "error": "CUDA out of memory. Tried to allocate 1.34 GiB",
+        "last_attempt": "1 module(s): ['model.layers.0.mlp.down_proj']",
+        "attempt_count": 7,
+        "trace": [
+          [
+            "base.py",
+            "compress_module_list"
+          ],
+          [
+            "gptq_quantize.py",
+            "quantize_weight"
+          ],
+          [
+            "helpers.py",
+            "factorize_hessian"
+          ]
+        ],
+        "log_sha256": "93dda4fbf8638b33b271449103099808c90d9040e601e419c3b49f1fa66faad3"
+      },
+      {
+        "limit_mib": 7680,
+        "variant": "head",
+        "status": "oom",
+        "error": "CUDA out of memory. Tried to allocate 1.34 GiB",
+        "last_attempt": "1 module(s): ['model.layers.0.mlp.down_proj']",
+        "attempt_count": 7,
+        "trace": [
+          [
+            "base.py",
+            "compress_module_list"
+          ],
+          [
+            "gptq_quantize.py",
+            "quantize_weight"
+          ],
+          [
+            "helpers.py",
+            "factorize_hessian"
+          ]
+        ],
+        "log_sha256": "7eabd422e6c74c1d187a3869fe2838d17634975b68bc6eaebbb74b0f483e886b"
+      }
+    ]
+  },
+  "other_limits": {
+    "protocol": "Given earlier allocation failures in the first MLP, compare 8 GiB with default automatic and one-module batching, and 7 GiB one-module with two PyTorch allocation policies used on both sides. Compare every success to its own uncapped reference and preserve all failures, unsupported options and regrouping. Limits apply to conversion only. Compare memory and output, not time. No writeback or export patch.",
+    "cases": {
+      "auto-8192": [
+        {
+          "limit_mib": 8192,
+          "method": "stock",
+          "setting": null,
+          "variant": "parent",
+          "status": "oom",
+          "log_sha256": "da666eac8ffb8f5f91372020d1e52d5876bdb636cb4772f42a06ebc2c2f6bc91",
+          "unsupported": false,
+          "error": "CUDA out of memory. Tried to allocate 1.34 GiB",
+          "last_attempt": "1 module(s): ['model.layers.27.mlp.down_proj']",
+          "attempt_count": 112,
+          "trace": [
+            [
+              "base.py",
+              "compress_module_list"
+            ],
+            [
+              "gptq_quantize.py",
+              "quantize_weight"
+            ],
+            [
+              "helpers.py",
+              "factorize_hessian"
+            ]
+          ]
+        },
+        {
+          "limit_mib": 8192,
+          "method": "stock",
+          "setting": null,
+          "variant": "head",
+          "status": "oom",
+          "log_sha256": "97c33e29e2c7444614da2c2bc95de7e14710007f3a8ed8bb18bafd2653d584bc",
+          "unsupported": false,
+          "error": "CUDA out of memory. Tried to allocate 1.34 GiB",
+          "last_attempt": "1 module(s): ['model.layers.27.mlp.down_proj']",
+          "attempt_count": 112,
+          "trace": [
+            [
+              "base.py",
+              "compress_module_list"
+            ],
+            [
+              "gptq_quantize.py",
+              "quantize_weight"
+            ],
+            [
+              "helpers.py",
+              "factorize_hessian"
+            ]
+          ]
+        }
+      ],
+      "one-8192": [
+        {
+          "limit_mib": 8192,
+          "method": "one",
+          "setting": null,
+          "variant": "parent",
+          "status": "success",
+          "log_sha256": "c0aa1ef99b6400af2764a5764bbc7526946f1372da39956382b5a3b2747174f4",
+          "unsupported": false,
+          "matches_uncapped": true,
+          "same_groups": true,
+          "config_sha256": "779f5dc8e750205b75e560ef233f36ec39075602f1de7c74a5dec956498cf9b7",
+          "loss_sha256": "2245f8926534f756c63b0faa3a12ac11e0c4097c948e451536c1aa9f083349dd",
+          "tensors": "61ee78b9fded6d3da23b992aa3f107825dd8162066165abb2b52bb39be67e766",
+          "phases": {
+            "load": {
+              "seconds": 5.452232499999809,
+              "peak_bytes": 0,
+              "reserved_bytes": 0
+            },
+            "setup": {
+              "seconds": 0.0026552999988780357,
+              "peak_bytes": 0,
+              "reserved_bytes": 0
+            },
+            "quantize": {
+              "seconds": 47.53596700000344,
+              "peak_bytes": 7894899712,
+              "reserved_bytes": 8350859264
+            },
+            "export": {
+              "seconds": 2.3805731999964337,
+              "peak_bytes": 2758547968,
+              "reserved_bytes": 8350859264
+            }
+          },
+          "host_peak_bytes": 17209049088,
+          "calls": {
+            "calibrate": 928,
+            "propagate": 928
+          },
+          "batches": {
+            "count": 196,
+            "digest": "d65b15ae743633541eb4260d5a9db14e39133abc86c1ab00f42bb8c5241a52f2"
+          },
+          "score_seconds": 18.12234829999943
+        },
+        {
+          "limit_mib": 8192,
+          "method": "one",
+          "setting": null,
+          "variant": "head",
+          "status": "success",
+          "log_sha256": "e04e9becf93b7448a33351853143468e2d4c2fcebefc1dd6723330604b0d7bff",
+          "unsupported": false,
+          "matches_uncapped": true,
+          "same_groups": true,
+          "config_sha256": "779f5dc8e750205b75e560ef233f36ec39075602f1de7c74a5dec956498cf9b7",
+          "loss_sha256": "2245f8926534f756c63b0faa3a12ac11e0c4097c948e451536c1aa9f083349dd",
+          "tensors": "61ee78b9fded6d3da23b992aa3f107825dd8162066165abb2b52bb39be67e766",
+          "phases": {
+            "load": {
+              "seconds": 5.397349099999701,
+              "peak_bytes": 0,
+              "reserved_bytes": 0
+            },
+            "setup": {
+              "seconds": 0.003637099995103199,
+              "peak_bytes": 0,
+              "reserved_bytes": 0
+            },
+            "quantize": {
+              "seconds": 46.05703120000544,
+              "peak_bytes": 6808949248,
+              "reserved_bytes": 8350859264
+            },
+            "export": {
+              "seconds": 2.299963299999945,
+              "peak_bytes": 2758547968,
+              "reserved_bytes": 8350859264
+            }
+          },
+          "host_peak_bytes": 17208979456,
+          "calls": {
+            "calibrate": 928,
+            "propagate": 928
+          },
+          "batches": {
+            "count": 196,
+            "digest": "d65b15ae743633541eb4260d5a9db14e39133abc86c1ab00f42bb8c5241a52f2"
+          },
+          "score_seconds": 17.28709180000442
+        }
+      ],
+      "split-7168": [
+        {
+          "limit_mib": 7168,
+          "method": "one",
+          "setting": "max_split_size_mb:512",
+          "variant": "parent",
+          "status": "oom",
+          "log_sha256": "50cd0483066a8fb62c7900b90a0ac39b13623c961b82d2581d5b37ba51b49215",
+          "unsupported": false,
+          "error": "CUDA out of memory. Tried to allocate 1.34 GiB",
+          "last_attempt": "1 module(s): ['model.layers.27.mlp.down_proj']",
+          "attempt_count": 196,
+          "trace": [
+            [
+              "base.py",
+              "compress_module_list"
+            ],
+            [
+              "gptq_quantize.py",
+              "quantize_weight"
+            ],
+            [
+              "helpers.py",
+              "factorize_hessian"
+            ]
+          ]
+        },
+        {
+          "limit_mib": 7168,
+          "method": "one",
+          "setting": "max_split_size_mb:512",
+          "variant": "head",
+          "status": "success",
+          "log_sha256": "b0158585b757e9230e4eae5ef478b7d0ba42e9883abf4fe81e1cc0e2044f78ec",
+          "unsupported": false,
+          "matches_uncapped": true,
+          "same_groups": true,
+          "config_sha256": "779f5dc8e750205b75e560ef233f36ec39075602f1de7c74a5dec956498cf9b7",
+          "loss_sha256": "2245f8926534f756c63b0faa3a12ac11e0c4097c948e451536c1aa9f083349dd",
+          "tensors": "61ee78b9fded6d3da23b992aa3f107825dd8162066165abb2b52bb39be67e766",
+          "phases": {
+            "load": {
+              "seconds": 5.934560800000327,
+              "peak_bytes": 0,
+              "reserved_bytes": 0
+            },
+            "setup": {
+              "seconds": 0.0024351000029128045,
+              "peak_bytes": 0,
+              "reserved_bytes": 0
+            },
+            "quantize": {
+              "seconds": 45.69224440000107,
+              "peak_bytes": 6814417408,
+              "reserved_bytes": 7486832640
+            },
+            "export": {
+              "seconds": 2.8443321000013384,
+              "peak_bytes": 2759858688,
+              "reserved_bytes": 7325351936
+            }
+          },
+          "host_peak_bytes": 17205649408,
+          "calls": {
+            "calibrate": 928,
+            "propagate": 928
+          },
+          "batches": {
+            "count": 196,
+            "digest": "d65b15ae743633541eb4260d5a9db14e39133abc86c1ab00f42bb8c5241a52f2"
+          },
+          "score_seconds": 16.17460690000007
+        }
+      ],
+      "expand-7168": [
+        {
+          "limit_mib": 7168,
+          "method": "one",
+          "setting": "expandable_segments:True",
+          "variant": "parent",
+          "status": "oom",
+          "log_sha256": "c9ebe4efb89ff2415ca289c99f0324081053e15ee8f8f639feae5c8151eaf346",
+          "unsupported": true,
+          "error": "CUDA out of memory. Tried to allocate 1.34 GiB",
+          "last_attempt": "1 module(s): ['model.layers.0.mlp.down_proj']",
+          "attempt_count": 7,
+          "trace": [
+            [
+              "base.py",
+              "compress_module_list"
+            ],
+            [
+              "gptq_quantize.py",
+              "quantize_weight"
+            ],
+            [
+              "helpers.py",
+              "factorize_hessian"
+            ]
+          ]
+        },
+        {
+          "limit_mib": 7168,
+          "method": "one",
+          "setting": "expandable_segments:True",
+          "variant": "head",
+          "status": "oom",
+          "log_sha256": "686ae78afe4c7f3a49c7d8b1135a2fca2b291d48cad9a5f441d8dc26135eec0d",
+          "unsupported": true,
+          "error": "CUDA out of memory. Tried to allocate 1.34 GiB",
+          "last_attempt": "1 module(s): ['model.layers.0.mlp.down_proj']",
+          "attempt_count": 7,
+          "trace": [
+            [
+              "base.py",
+              "compress_module_list"
+            ],
+            [
+              "gptq_quantize.py",
+              "quantize_weight"
+            ],
+            [
+              "helpers.py",
+              "factorize_hessian"
+            ]
+          ]
+        }
+      ]
+    }
+  },
+  "boundary": {
+    "protocol": "Both versions failed at 8192 MiB in the last MLP. Use the first half-GiB step above the measured uncapped patched reservation (8446 MiB), 8704 MiB. This is a selected diagnostic threshold, not an independent minimum. Compare unmodified native GPTQ against the output-head patch alone with default batching and allocator. Two pairs, reverse order, uncapped scoring, no timing comparison.",
+    "cases": {
+      "auto-8704-a": [
+        {
+          "limit_mib": 8704,
+          "method": "stock",
+          "setting": null,
+          "variant": "parent",
+          "status": "oom",
+          "log_sha256": "4abec9f85bceb938d579dee1b2ce90b1f5e4b50a5880bb7a02643d3a0a657a92",
+          "unsupported": false,
+          "error": "CUDA out of memory. Tried to allocate 1.34 GiB",
+          "last_attempt": "1 module(s): ['model.layers.27.mlp.down_proj']",
+          "attempt_count": 112,
+          "trace": [
+            [
+              "base.py",
+              "compress_module_list"
+            ],
+            [
+              "gptq_quantize.py",
+              "quantize_weight"
+            ],
+            [
+              "helpers.py",
+              "factorize_hessian"
+            ]
+          ]
+        },
+        {
+          "limit_mib": 8704,
+          "method": "stock",
+          "setting": null,
+          "variant": "head",
+          "status": "success",
+          "log_sha256": "496b37bfe78926949f73e3b9e93f5249da1e41e89ff3e25116c1c285dcf34671",
+          "unsupported": false,
+          "matches_uncapped": true,
+          "same_groups": true,
+          "config_sha256": "779f5dc8e750205b75e560ef233f36ec39075602f1de7c74a5dec956498cf9b7",
+          "loss_sha256": "71a2ccb6baa373d6f91123d3d93f9b12bedf1016c00042b3a003a8d1cc6db537",
+          "tensors": "7b09489c4c14738ca7e734e0fa85c71c470d63f026658fa4546ddaef574f7caa",
+          "phases": {
+            "load": {
+              "seconds": 5.595482799995807,
+              "peak_bytes": 0,
+              "reserved_bytes": 0
+            },
+            "setup": {
+              "seconds": 0.002780700000585057,
+              "peak_bytes": 0,
+              "reserved_bytes": 0
+            },
+            "quantize": {
+              "seconds": 58.2451310999968,
+              "peak_bytes": 7080530432,
+              "reserved_bytes": 8856272896
+            },
+            "export": {
+              "seconds": 2.263907200001995,
+              "peak_bytes": 2758547968,
+              "reserved_bytes": 8856272896
+            }
+          },
+          "host_peak_bytes": 17210482688,
+          "calls": {
+            "calibrate": 928,
+            "propagate": 928
+          },
+          "batches": {
+            "count": 112,
+            "digest": "67ee1182e3f68a50ce250d7c71bc63ab5ad9e5dac237ff9d6464918c4b8eda03"
+          },
+          "score_seconds": 20.30687919999764
+        }
+      ],
+      "auto-8704-b": [
+        {
+          "limit_mib": 8704,
+          "method": "stock",
+          "setting": null,
+          "variant": "parent",
+          "status": "oom",
+          "log_sha256": "38a4541a443a02f96d4bb1bf8b3752974d4f9beca1db7a05ffb5f2bf3af83300",
+          "unsupported": false,
+          "error": "CUDA out of memory. Tried to allocate 1.34 GiB",
+          "last_attempt": "1 module(s): ['model.layers.27.mlp.down_proj']",
+          "attempt_count": 112,
+          "trace": [
+            [
+              "base.py",
+              "compress_module_list"
+            ],
+            [
+              "gptq_quantize.py",
+              "quantize_weight"
+            ],
+            [
+              "helpers.py",
+              "factorize_hessian"
+            ]
+          ]
+        },
+        {
+          "limit_mib": 8704,
+          "method": "stock",
+          "setting": null,
+          "variant": "head",
+          "status": "success",
+          "log_sha256": "91c54e4a8c08489e201a78375b0ca5c29aac8e828fd60ba050fe40033b41a318",
+          "unsupported": false,
+          "matches_uncapped": true,
+          "same_groups": true,
+          "config_sha256": "779f5dc8e750205b75e560ef233f36ec39075602f1de7c74a5dec956498cf9b7",
+          "loss_sha256": "71a2ccb6baa373d6f91123d3d93f9b12bedf1016c00042b3a003a8d1cc6db537",
+          "tensors": "7b09489c4c14738ca7e734e0fa85c71c470d63f026658fa4546ddaef574f7caa",
+          "phases": {
+            "load": {
+              "seconds": 5.4005986000047415,
+              "peak_bytes": 0,
+              "reserved_bytes": 0
+            },
+            "setup": {
+              "seconds": 0.0024503999957232736,
+              "peak_bytes": 0,
+              "reserved_bytes": 0
+            },
+            "quantize": {
+              "seconds": 56.42697929999849,
+              "peak_bytes": 7080530432,
+              "reserved_bytes": 8856272896
+            },
+            "export": {
+              "seconds": 2.5548566000070423,
+              "peak_bytes": 2758547968,
+              "reserved_bytes": 8856272896
+            }
+          },
+          "host_peak_bytes": 17225441280,
+          "calls": {
+            "calibrate": 928,
+            "propagate": 928
+          },
+          "batches": {
+            "count": 112,
+            "digest": "67ee1182e3f68a50ce250d7c71bc63ab5ad9e5dac237ff9d6464918c4b8eda03"
+          },
+          "score_seconds": 16.867339899996296
+        }
+      ]
+    }
+  },
+  "standard": {
+    "protocol": "Same five checkpoints, W4A16, imatrix_mse, SDPA, BF16, pinned staging, automatic module grouping, 32x256, standard score. Same driver as the standard trials. Parent controls follow the patched runs. Memory and equivalence only.",
+    "driver": "f4705030366a46cc385c22b08b97c0ebcab0d5713c133375f1e78b740fdc8f8d",
+    "cases": {
+      "qwen25-7b": {
+        "parent": {
+          "status": "success",
+          "phases": {
+            "load": {
+              "seconds": 5.431693300000916,
+              "peak_bytes": 0,
+              "reserved_bytes": 0
+            },
+            "setup": {
+              "seconds": 0.003425899994908832,
+              "peak_bytes": 0,
+              "reserved_bytes": 0
+            },
+            "quantize": {
+              "seconds": 36.587588100002904,
+              "peak_bytes": 3398131200,
+              "reserved_bytes": 4376756224
+            },
+            "export": {
+              "seconds": 2.3223739999957616,
+              "peak_bytes": 2759596544,
+              "reserved_bytes": 5467275264
+            }
+          },
+          "calls": {
+            "calibrate": 928,
+            "propagate": 928
+          },
+          "host_peak_bytes": 21068304384,
+          "head": {
+            "name": "lm_head",
+            "tied": false,
+            "shape": [
+              152064,
+              3584
+            ],
+            "bytes": 1089994752,
+            "dtype": "torch.bfloat16",
+            "transfer": [
+              {
+                "groups": 22,
+                "stored_on": "cuda:0",
+                "delta": 1563152384,
+                "before": 39645696,
+                "after": 1602798080
+              }
+            ],
+            "reads": [
+              [
+                1089994752,
+                "cuda:0",
+                true
+              ]
+            ]
+          },
+          "tensors": "e57cfda4461790b1b3b0a5b1e9c08564e79b8a1c1d8ecbc3be0f72f76a1eaaa3",
+          "config_sha256": "779f5dc8e750205b75e560ef233f36ec39075602f1de7c74a5dec956498cf9b7",
+          "loss_sha256": "fd7da3ef3a3189e5d3a0a880b17270cab1359a8f8f24e26ba132c8fe1ca8e397",
+          "batches": {
+            "count": 112,
+            "digest": "67ee1182e3f68a50ce250d7c71bc63ab5ad9e5dac237ff9d6464918c4b8eda03"
+          },
+          "score_seconds": 31.147014000001946,
+          "nll_count": 73608
+        },
+        "both": {
+          "status": "success",
+          "phases": {
+            "load": {
+              "seconds": 5.450819300000148,
+              "peak_bytes": 0,
+              "reserved_bytes": 0
+            },
+            "setup": {
+              "seconds": 0.0030906000029062852,
+              "peak_bytes": 0,
+              "reserved_bytes": 0
+            },
+            "quantize": {
+              "seconds": 36.905010599999514,
+              "peak_bytes": 2313367552,
+              "reserved_bytes": 3286237184
+            },
+            "export": {
+              "seconds": 2.339768300000287,
+              "peak_bytes": 33555456,
+              "reserved_bytes": 3286237184
+            }
+          },
+          "calls": {
+            "calibrate": 928,
+            "propagate": 928
+          },
+          "host_peak_bytes": 21069230080,
+          "head": {
+            "name": "lm_head",
+            "tied": false,
+            "shape": [
+              152064,
+              3584
+            ],
+            "bytes": 1089994752,
+            "dtype": "torch.bfloat16",
+            "transfer": [
+              {
+                "groups": 22,
+                "stored_on": "cpu",
+                "delta": 472633344,
+                "before": 39645696,
+                "after": 512279040
+              }
+            ],
+            "reads": []
+          },
+          "tensors": "e57cfda4461790b1b3b0a5b1e9c08564e79b8a1c1d8ecbc3be0f72f76a1eaaa3",
+          "config_sha256": "779f5dc8e750205b75e560ef233f36ec39075602f1de7c74a5dec956498cf9b7",
+          "loss_sha256": "fd7da3ef3a3189e5d3a0a880b17270cab1359a8f8f24e26ba132c8fe1ca8e397",
+          "batches": {
+            "count": 112,
+            "digest": "67ee1182e3f68a50ce250d7c71bc63ab5ad9e5dac237ff9d6464918c4b8eda03"
+          },
+          "score_seconds": 31.345440399993095,
+          "nll_count": 73608
+        },
+        "match": {
+          "calls": true,
+          "tensors": true,
+          "config_sha256": true,
+          "loss_sha256": true,
+          "batches": true
+        }
+      },
+      "qwen3": {
+        "parent": {
+          "status": "success",
+          "phases": {
+            "load": {
+              "seconds": 3.6640474000014365,
+              "peak_bytes": 0,
+              "reserved_bytes": 0
+            },
+            "setup": {
+              "seconds": 0.003173500001139473,
+              "peak_bytes": 0,
+              "reserved_bytes": 0
+            },
+            "quantize": {
+              "seconds": 33.44030389999534,
+              "peak_bytes": 1735607808,
+              "reserved_bytes": 2181038080
+            },
+            "export": {
+              "seconds": 0.9503834000061033,
+              "peak_bytes": 1978602496,
+              "reserved_bytes": 2959081472
+            }
+          },
+          "calls": {
+            "calibrate": 1184,
+            "propagate": 1184
+          },
+          "host_peak_bytes": 12783575040,
+          "head": {
+            "name": "lm_head",
+            "tied": true,
+            "shape": [
+              151936,
+              2560
+            ],
+            "bytes": 777912320,
+            "dtype": "torch.bfloat16",
+            "transfer": [
+              {
+                "groups": 24,
+                "stored_on": "cuda:0",
+                "delta": 982276096,
+                "before": 37730816,
+                "after": 1020006912
+              }
+            ],
+            "reads": [
+              [
+                777912320,
+                "cuda:0",
+                true
+              ]
+            ]
+          },
+          "tensors": "a656e9a21f5dfc8c90f8e3fc17eee50692693908c2d5c7cf06b9965e3eba7356",
+          "config_sha256": "45c786e26eb057f3f4c6247c9287513cf571223178ad4ac5765816da6a9369b3",
+          "loss_sha256": "387ea61e0740a33e7df8d1eb9ea921bf3287871e0469eb52a305b6da22a5885e",
+          "batches": {
+            "count": 180,
+            "digest": "962dd914bb01d2baf82f875494ee7225e9632ff3bc643d2d070150e6447649ae"
+          },
+          "score_seconds": 29.630364999997255,
+          "nll_count": 73608
+        },
+        "both": {
+          "status": "success",
+          "phases": {
+            "load": {
+              "seconds": 3.49324930000148,
+              "peak_bytes": 0,
+              "reserved_bytes": 0
+            },
+            "setup": {
+              "seconds": 0.003518700003041886,
+              "peak_bytes": 0,
+              "reserved_bytes": 0
+            },
+            "quantize": {
+              "seconds": 33.23160419999476,
+              "peak_bytes": 963247104,
+              "reserved_bytes": 1402994688
+            },
+            "export": {
+              "seconds": 0.9353112000026158,
+              "peak_bytes": 33555456,
+              "reserved_bytes": 1402994688
+            }
+          },
+          "calls": {
+            "calibrate": 1184,
+            "propagate": 1184
+          },
+          "host_peak_bytes": 12853190656,
+          "head": {
+            "name": "lm_head",
+            "tied": true,
+            "shape": [
+              151936,
+              2560
+            ],
+            "bytes": 777912320,
+            "dtype": "torch.bfloat16",
+            "transfer": [
+              {
+                "groups": 24,
+                "stored_on": "cpu",
+                "delta": 204232704,
+                "before": 37730816,
+                "after": 241963520
+              }
+            ],
+            "reads": []
+          },
+          "tensors": "a656e9a21f5dfc8c90f8e3fc17eee50692693908c2d5c7cf06b9965e3eba7356",
+          "config_sha256": "45c786e26eb057f3f4c6247c9287513cf571223178ad4ac5765816da6a9369b3",
+          "loss_sha256": "387ea61e0740a33e7df8d1eb9ea921bf3287871e0469eb52a305b6da22a5885e",
+          "batches": {
+            "count": 180,
+            "digest": "962dd914bb01d2baf82f875494ee7225e9632ff3bc643d2d070150e6447649ae"
+          },
+          "score_seconds": 29.91274279999925,
+          "nll_count": 73608
+        },
+        "match": {
+          "calls": true,
+          "tensors": true,
+          "config_sha256": true,
+          "loss_sha256": true,
+          "batches": true
+        }
+      },
+      "pythia": {
+        "parent": {
+          "status": "success",
+          "phases": {
+            "load": {
+              "seconds": 0.3745515000045998,
+              "peak_bytes": 0,
+              "reserved_bytes": 0
+            },
+            "setup": {
+              "seconds": 0.003141299996059388,
+              "peak_bytes": 0,
+              "reserved_bytes": 0
+            },
+            "quantize": {
+              "seconds": 20.12676040000224,
+              "peak_bytes": 166003712,
+              "reserved_bytes": 188743680
+            },
+            "export": {
+              "seconds": 0.13714389999950072,
+              "peak_bytes": 228203008,
+              "reserved_bytes": 306184192
+            }
+          },
+          "calls": {
+            "calibrate": 416,
+            "propagate": 416
+          },
+          "host_peak_bytes": 3267534848,
+          "head": {
+            "name": "lm_head",
+            "tied": false,
+            "shape": [
+              50304,
+              768
+            ],
+            "bytes": 77266944,
+            "dtype": "torch.bfloat16",
+            "transfer": [
+              {
+                "groups": 18,
+                "stored_on": "cuda:0",
+                "delta": 91939328,
+                "before": 34777088,
+                "after": 126716416
+              }
+            ],
+            "reads": [
+              [
+                77266944,
+                "cuda:0",
+                true
+              ]
+            ]
+          },
+          "tensors": "da6b6a8aab3268396c3e72fe7d5985b30f4d4dc597d91bc6f77214d0d2302ec6",
+          "config_sha256": "ef934a9640035fa52063270c5df83a57560961a71108d73944d81e869f52ad97",
+          "loss_sha256": "5c31df04c4b2387dbb7378b9ccb3ba4f735a1aa3c942c0d47192e1e871574da2",
+          "batches": {
+            "count": 48,
+            "digest": "a0ce6a2ecaeb926b0579aff6dabbc7d5217215f8691c7aad0a21b7821d3906bb"
+          },
+          "score_seconds": 11.932125500003167,
+          "nll_count": 73608
+        },
+        "both": {
+          "status": "success",
+          "phases": {
+            "load": {
+              "seconds": 0.38031880000198726,
+              "peak_bytes": 0,
+              "reserved_bytes": 0
+            },
+            "setup": {
+              "seconds": 0.002749699997366406,
+              "peak_bytes": 0,
+              "reserved_bytes": 0
+            },
+            "quantize": {
+              "seconds": 20.065818100003526,
+              "peak_bytes": 88623104,
+              "reserved_bytes": 109051904
+            },
+            "export": {
+              "seconds": 0.12676769999961834,
+              "peak_bytes": 33555456,
+              "reserved_bytes": 109051904
+            }
+          },
+          "calls": {
+            "calibrate": 416,
+            "propagate": 416
+          },
+          "host_peak_bytes": 3182297088,
+          "head": {
+            "name": "lm_head",
+            "tied": false,
+            "shape": [
+              50304,
+              768
+            ],
+            "bytes": 77266944,
+            "dtype": "torch.bfloat16",
+            "transfer": [
+              {
+                "groups": 18,
+                "stored_on": "cpu",
+                "delta": 14344704,
+                "before": 34777088,
+                "after": 49121792
+              }
+            ],
+            "reads": []
+          },
+          "tensors": "da6b6a8aab3268396c3e72fe7d5985b30f4d4dc597d91bc6f77214d0d2302ec6",
+          "config_sha256": "ef934a9640035fa52063270c5df83a57560961a71108d73944d81e869f52ad97",
+          "loss_sha256": "5c31df04c4b2387dbb7378b9ccb3ba4f735a1aa3c942c0d47192e1e871574da2",
+          "batches": {
+            "count": 48,
+            "digest": "a0ce6a2ecaeb926b0579aff6dabbc7d5217215f8691c7aad0a21b7821d3906bb"
+          },
+          "score_seconds": 11.177388200005225,
+          "nll_count": 73608
+        },
+        "match": {
+          "calls": true,
+          "tensors": true,
+          "config_sha256": true,
+          "loss_sha256": true,
+          "batches": true
+        }
+      },
+      "smol": {
+        "parent": {
+          "status": "success",
+          "phases": {
+            "load": {
+              "seconds": 1.3943702000033227,
+              "peak_bytes": 0,
+              "reserved_bytes": 0
+            },
+            "setup": {
+              "seconds": 0.0031316999957198277,
+              "peak_bytes": 0,
+              "reserved_bytes": 0
+            },
+            "quantize": {
+              "seconds": 25.166417200001888,
+              "peak_bytes": 896339456,
+              "reserved_bytes": 1197473792
+            },
+            "export": {
+              "seconds": 0.3804085000010673,
+              "peak_bytes": 536873984,
+              "reserved_bytes": 1398800384
+            }
+          },
+          "calls": {
+            "calibrate": 800,
+            "propagate": 800
+          },
+          "host_peak_bytes": 6517944320,
+          "head": {
+            "name": "lm_head",
+            "tied": true,
+            "shape": [
+              49152,
+              2048
+            ],
+            "bytes": 201326592,
+            "dtype": "torch.bfloat16",
+            "transfer": [
+              {
+                "groups": 22,
+                "stored_on": "cuda:0",
+                "delta": 337129472,
+                "before": 36854272,
+                "after": 373983744
+              }
+            ],
+            "reads": [
+              [
+                201326592,
+                "cuda:0",
+                true
+              ]
+            ]
+          },
+          "tensors": "650da2305e847e5a2bb3bb434344158039581ad4baeb8018c7b0dc84e8220e1a",
+          "config_sha256": "46bce51428699d236cfe63207a0dbf29332fab2002477ef14b1addc7dc4a345a",
+          "loss_sha256": "974ff468f45ab615aa03efa5af712e2db0881dc85cfbefc3ea0d6b708565d689",
+          "batches": {
+            "count": 72,
+            "digest": "c67a8c98da98c268f1ee0582e7da9574c9996e91fae497be0cbdb01c44250485"
+          },
+          "score_seconds": 15.868729599998915,
+          "nll_count": 73608
+        },
+        "both": {
+          "status": "success",
+          "phases": {
+            "load": {
+              "seconds": 1.4389303999996628,
+              "peak_bytes": 0,
+              "reserved_bytes": 0
+            },
+            "setup": {
+              "seconds": 0.002919400001701433,
+              "peak_bytes": 0,
+              "reserved_bytes": 0
+            },
+            "quantize": {
+              "seconds": 25.34913339999912,
+              "peak_bytes": 696975360,
+              "reserved_bytes": 996147200
+            },
+            "export": {
+              "seconds": 0.37568040000041947,
+              "peak_bytes": 33555456,
+              "reserved_bytes": 996147200
+            }
+          },
+          "calls": {
+            "calibrate": 800,
+            "propagate": 800
+          },
+          "host_peak_bytes": 6552883200,
+          "head": {
+            "name": "lm_head",
+            "tied": true,
+            "shape": [
+              49152,
+              2048
+            ],
+            "bytes": 201326592,
+            "dtype": "torch.bfloat16",
+            "transfer": [
+              {
+                "groups": 22,
+                "stored_on": "cpu",
+                "delta": 135802880,
+                "before": 36854272,
+                "after": 172657152
+              }
+            ],
+            "reads": []
+          },
+          "tensors": "650da2305e847e5a2bb3bb434344158039581ad4baeb8018c7b0dc84e8220e1a",
+          "config_sha256": "46bce51428699d236cfe63207a0dbf29332fab2002477ef14b1addc7dc4a345a",
+          "loss_sha256": "974ff468f45ab615aa03efa5af712e2db0881dc85cfbefc3ea0d6b708565d689",
+          "batches": {
+            "count": 72,
+            "digest": "c67a8c98da98c268f1ee0582e7da9574c9996e91fae497be0cbdb01c44250485"
+          },
+          "score_seconds": 17.38092979999783,
+          "nll_count": 73608
+        },
+        "match": {
+          "calls": true,
+          "tensors": true,
+          "config_sha256": true,
+          "loss_sha256": true,
+          "batches": true
+        }
+      },
+      "qwen25": {
+        "parent": {
+          "status": "success",
+          "phases": {
+            "load": {
+              "seconds": 0.6664786999972421,
+              "peak_bytes": 0,
+              "reserved_bytes": 0
+            },
+            "setup": {
+              "seconds": 0.003163299996231217,
+              "peak_bytes": 0,
+              "reserved_bytes": 0
+            },
+            "quantize": {
+              "seconds": 23.797473400001763,
+              "peak_bytes": 459894784,
+              "reserved_bytes": 562036736
+            },
+            "export": {
+              "seconds": 0.3141211000038311,
+              "peak_bytes": 714952192,
+              "reserved_bytes": 834666496
+            }
+          },
+          "calls": {
+            "calibrate": 800,
+            "propagate": 800
+          },
+          "host_peak_bytes": 4545646592,
+          "head": {
+            "name": "lm_head",
+            "tied": true,
+            "shape": [
+              151936,
+              896
+            ],
+            "bytes": 272269312,
+            "dtype": "torch.bfloat16",
+            "transfer": [
+              {
+                "groups": 22,
+                "stored_on": "cuda:0",
+                "delta": 302810112,
+                "before": 35043840,
+                "after": 337853952
+              }
+            ],
+            "reads": [
+              [
+                272269312,
+                "cuda:0",
+                true
+              ]
+            ]
+          },
+          "tensors": "51182fe314d15acb869a3872db200f164aae7a5694caccaf2c193ca3ea0af1bb",
+          "config_sha256": "23f0d2ed1cd4f632deca29f68c1b3064f3f2c35cb90f06aa8b2f22a320082aaf",
+          "loss_sha256": "f85a118b2d8d2a9558b2b6267311e0cf0d21c1cf878b6cd192fb887c8cb287c8",
+          "batches": {
+            "count": 96,
+            "digest": "98befe897902d6eba052af839026fe5e960cbc3144808b89d2dae10f0b43212d"
+          },
+          "score_seconds": 20.662893300002906,
+          "nll_count": 73608
+        },
+        "both": {
+          "status": "success",
+          "phases": {
+            "load": {
+              "seconds": 0.7610578000021633,
+              "peak_bytes": 0,
+              "reserved_bytes": 0
+            },
+            "setup": {
+              "seconds": 0.0030650999979116023,
+              "peak_bytes": 0,
+              "reserved_bytes": 0
+            },
+            "quantize": {
+              "seconds": 23.870936500003154,
+              "peak_bytes": 275524608,
+              "reserved_bytes": 289406976
+            },
+            "export": {
+              "seconds": 0.34287380000023404,
+              "peak_bytes": 33555456,
+              "reserved_bytes": 289406976
+            }
+          },
+          "calls": {
+            "calibrate": 800,
+            "propagate": 800
+          },
+          "host_peak_bytes": 4548390912,
+          "head": {
+            "name": "lm_head",
+            "tied": true,
+            "shape": [
+              151936,
+              896
+            ],
+            "bytes": 272269312,
+            "dtype": "torch.bfloat16",
+            "transfer": [
+              {
+                "groups": 22,
+                "stored_on": "cpu",
+                "delta": 30180352,
+                "before": 35043840,
+                "after": 65224192
+              }
+            ],
+            "reads": []
+          },
+          "tensors": "51182fe314d15acb869a3872db200f164aae7a5694caccaf2c193ca3ea0af1bb",
+          "config_sha256": "23f0d2ed1cd4f632deca29f68c1b3064f3f2c35cb90f06aa8b2f22a320082aaf",
+          "loss_sha256": "f85a118b2d8d2a9558b2b6267311e0cf0d21c1cf878b6cd192fb887c8cb287c8",
+          "batches": {
+            "count": 96,
+            "digest": "98befe897902d6eba052af839026fe5e960cbc3144808b89d2dae10f0b43212d"
+          },
+          "score_seconds": 20.427857499998936,
+          "nll_count": 73608
+        },
+        "match": {
+          "calls": true,
+          "tensors": true,
+          "config_sha256": true,
+          "loss_sha256": true,
+          "batches": true
+        }
+      }
+    },
+    "limit": "Also run Qwen2.5-7B twice with a 3072 MiB conversion-only PyTorch limit, once per variant. Default allocator. Reload and score outside the cap. Compare to uncapped, retain regrouping and failures.",
+    "limited": {
+      "parent": {
+        "result": {
+          "status": "oom",
+          "error": "CUDA out of memory. Tried to allocate 518.00 MiB",
+          "log_sha256": "e20ceb2ec6f89cd4c9c909ae513c59108ae9385a5aa2c6145ab89994e5437fce",
+          "last_attempt": "2 module(s): ['model.layers.27.mlp.gate_proj', 'model.layers.27.mlp.up_proj']",
+          "attempt_count": 111,
+          "trace": [
+            [
+              "base.py",
+              "compress_module_list"
+            ],
+            [
+              "worker.py",
+              "observe"
+            ],
+            [
+              "helpers.py",
+              "prepare_batch"
+            ]
+          ]
+        },
+        "match_uncapped": null
+      },
+      "both": {
+        "result": {
+          "status": "success",
+          "phases": {
+            "load": {
+              "seconds": 5.440361799999664,
+              "peak_bytes": 0,
+              "reserved_bytes": 0
+            },
+            "setup": {
+              "seconds": 0.004080300001078285,
+              "peak_bytes": 0,
+              "reserved_bytes": 0
+            },
+            "quantize": {
+              "seconds": 35.83906569999817,
+              "peak_bytes": 2312794112,
+              "reserved_bytes": 3013607424
+            },
+            "export": {
+              "seconds": 2.183989199998905,
+              "peak_bytes": 33555456,
+              "reserved_bytes": 3013607424
+            }
+          },
+          "calls": {
+            "calibrate": 928,
+            "propagate": 928
+          },
+          "host_peak_bytes": 21030424576,
+          "head": {
+            "name": "lm_head",
+            "tied": false,
+            "shape": [
+              152064,
+              3584
+            ],
+            "bytes": 1089994752,
+            "dtype": "torch.bfloat16",
+            "transfer": [
+              {
+                "groups": 22,
+                "stored_on": "cpu",
+                "delta": 471584768,
+                "before": 39645696,
+                "after": 511230464
+              }
+            ],
+            "reads": []
+          },
+          "tensors": "e57cfda4461790b1b3b0a5b1e9c08564e79b8a1c1d8ecbc3be0f72f76a1eaaa3",
+          "config_sha256": "779f5dc8e750205b75e560ef233f36ec39075602f1de7c74a5dec956498cf9b7",
+          "loss_sha256": "fd7da3ef3a3189e5d3a0a880b17270cab1359a8f8f24e26ba132c8fe1ca8e397",
+          "batches": {
+            "count": 112,
+            "digest": "67ee1182e3f68a50ce250d7c71bc63ab5ad9e5dac237ff9d6464918c4b8eda03"
+          },
+          "score_seconds": 16.943339899997227,
+          "nll_count": 73608
+        },
+        "match_uncapped": {
+          "calls": true,
+          "tensors": true,
+          "config_sha256": true,
+          "loss_sha256": true,
+          "batches": true
+        }
+      }
+    },
+    "low_vram_check": "Factor GPTQ with both patches using default subgraphs and native save, compared to the low-VRAM driver with only the calibration patch.",
+    "same_outputs_as_low_vram": true
+  }
+}

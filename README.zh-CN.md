@@ -40,11 +40,15 @@ weight = q.dequantize(layer.weight.dtype)
 python examples/compress.py ./Qwen2.5-7B ./calibration.txt --low-vram --out runs/qwen
 ```
 
-加上 `--low-vram` 后，脚本按需将权重从系统内存加载到 GPU，最后在 CPU 上导出模型。省略该参数时，全部权重常驻 GPU。脚本默认对较宽的线性层使用 Factor GPTQ，加 `--dense` 可切换到常规 GPTQ。低秩近似目前只支持单进程校准。
+脚本默认将模型放在 GPU 上，对较宽的线性层使用 Factor GPTQ。加上 `--low-vram` 后，脚本按需将权重从系统内存加载到 GPU，最后在 CPU 上导出模型。加 `--dense` 可切换到常规 GPTQ。低秩近似目前只支持单进程校准。
+
+如果希望由 LLM Compressor 直接导出模型，可以把 `--low-vram` 换成 `--standard-offload`，也可以直接调用 [`oneshot`](integrations/llmcompressor/README.md#recipe-options)。安装两份可选补丁后，校准时用不到的输出层权重留在 CPU 上，保存时也在 CPU 上检查输入嵌入和输出层能否共享权重。用 Factor GPTQ 量化 Qwen2.5-7B 时，[显存分配峰值](docs/results.md#factor-gptq-with-the-standard-pipeline)从 3,240.7 降至 2,206.2 MiB。
+
+上面的 `--low-vram` 示例本身就能达到 2,206.2 MiB。加上[校准补丁](integrations/llmcompressor/README.md#keep-the-output-projection-on-cpu)，还能把 PyTorch 的预留显存峰值从 4,174 降至 3,134 MiB。
 
 ## 基准测试
 
-在一张 RTX 5090 上用 LLM Compressor 做 W4A16 量化，组大小为 128。仅 MLP 下投影层使用低秩近似（`rank=128`）。下表列出从加载到导出期间，PyTorch 实际分配的显存峰值。
+在一张 RTX 5090 上用 LLM Compressor 做 W4A16 量化，组大小为 128。仅 MLP 下投影层使用低秩近似（`rank=128`）。下表列出从加载到导出期间，PyTorch 实际分配的显存峰值。按需加载的两组测试使用 `--low-vram`，未安装上述可选补丁。
 
 | 模型 | 权重加载方式 | 常规 GPTQ | Factor GPTQ |
 | --- | --- | ---: | ---: |

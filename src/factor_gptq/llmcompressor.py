@@ -4,12 +4,20 @@ from pathlib import Path
 
 
 def quantize_model(
-    model, tokenizer, recipe, loader, output_dir: str | Path, *, low_vram: bool = False
+    model,
+    tokenizer,
+    recipe,
+    loader,
+    output_dir: str | Path,
+    *,
+    low_vram: bool = False,
+    pin_weights: bool = False,
 ):
     """Calibrate a causal LM on one example per batch and save compressed weights.
 
-    Load the model on CPU for low_vram. The sequential pipeline moves each
-    subgraph to CUDA, then returns its weights to their original device.
+    Load the model on CPU for offload. Set pin_weights to use pinned
+    staging with the standard pipeline. Low-VRAM mode also isolates the
+    output projection and saves on CPU.
     """
     from llmcompressor import oneshot
 
@@ -40,7 +48,7 @@ def quantize_model(
         sequential_targets=targets,
         sequential_targets_per_subgraph=1,
         sequential_offload_device="cpu",
-        stage_weights_in_pinned_memory=low_vram,
+        stage_weights_in_pinned_memory=low_vram or pin_weights,
         save_compressed=True,
         output_dir=None if low_vram else str(output_dir),
     )

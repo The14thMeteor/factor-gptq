@@ -49,17 +49,26 @@ line to [compress.py](examples/compress.py).
 python examples/compress.py ./Qwen2.5-7B ./calibration.txt --low-vram --out runs/qwen
 ```
 
-`--low-vram` keeps inactive weights in system memory and exports the
-`compressed-tensors` checkpoint from CPU. Omit it to keep the model on
-GPU. The example uses Factor GPTQ for wide linear layers in a single
+By default, the model stays on GPU. `--low-vram` keeps inactive weights
+in system memory and exports the `compressed-tensors` checkpoint from
+CPU. The example uses Factor GPTQ for wide linear layers in a single
 process. Add `--dense` for LLM Compressor's default GPTQ.
+
+To let LLM Compressor handle export, replace `--low-vram` with
+`--standard-offload` or [call `oneshot` directly](integrations/llmcompressor/README.md#recipe-options).
+Two optional patches keep the unused output projection on CPU during
+calibration and compare embeddings there before saving. With Factor GPTQ
+on Qwen2.5-7B, [peak allocation](docs/results.md#factor-gptq-with-the-standard-pipeline) fell
+from 3,240.7 to 2,206.2 MiB. The `--low-vram` example already reaches
+2,206.2 MiB. The [calibration patch](integrations/llmcompressor/README.md#keep-the-output-projection-on-cpu)
+reduces its peak reserved memory from 4,174 to 3,134 MiB.
 
 ## Benchmarks
 
 We used LLM Compressor on one RTX 5090 with W4A16 and a group size of 128.
 Only the MLP output projections used the approximation (`rank=128`).
 The table shows peak GPU memory allocated by PyTorch from loading through
-export.
+export. The CPU offload rows use `--low-vram` without the optional patches.
 
 | Model | Weight placement | Dense GPTQ | Factor GPTQ |
 | --- | --- | ---: | ---: |

@@ -67,6 +67,10 @@ def replay(path):
     protocol = report["protocol"]
     name = protocol["model"]
     placement = "CPU offload" if protocol.get("low_vram") else "GPU resident"
+    if protocol.get("methods") == ["native"]:
+        placement = "CPU offload, native GPTQ"
+    if protocol.get("standard_offload"):
+        placement = "CPU offload, pinned staging and standard export"
     print(f"\n{name} | {placement} | warm calibration and quantization, peak memory")
     for method, rows in report["conversions"].items():
         scored = report["scores"][method]
@@ -103,6 +107,10 @@ def replay(path):
                 raise ValueError("Reserved or host peak differs from raw runs")
             if any(
                 r["low_vram"] != protocol["low_vram"]
+                or r.get("standard_offload", False)
+                != protocol.get("standard_offload", False)
+                or r.get("one_module_at_a_time", False)
+                != protocol.get("one_module_at_a_time", False)
                 or r["driver_sha256"] != protocol["files"]["llmcompressor.py"]
                 or r["config_sha256"] != rows[0]["config_sha256"]
                 for r in rows
@@ -114,10 +122,11 @@ def replay(path):
         print(f"{method:8} {time:>10}   {memory}   {layers}")
         if scored.get("offload_eval"):
             print_scoring(method, scored)
-    if protocol.get("methods") == ["wide"]:
-        ppl = perplexities(report["scores"]["wide"]["sums"])
+    if protocol.get("methods") in (["wide"], ["native"]):
+        method = protocol["methods"][0]
+        ppl = perplexities(report["scores"][method]["sums"])
         for panel, value in ppl.items():
-            if not math.isclose(value, report["summary"]["wide"]["ppl"][panel]):
+            if not math.isclose(value, report["summary"][method]["ppl"][panel]):
                 raise ValueError(f"Recomputed perplexity differs for {panel}")
             print(f"{panel:8} PPL {value:.5f}")
         return report

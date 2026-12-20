@@ -61,23 +61,40 @@ def peak_rss_bytes():
     return size if sys.platform == "darwin" else size * 1024
 
 
-def convert(name, source, method, train, output, *, low_vram=False):
+def convert(
+    name,
+    source,
+    method,
+    train,
+    output,
+    *,
+    low_vram=False,
+    standard_offload=False,
+    one_module_at_a_time=False,
+):
+    from llmcompressor.modeling.restructures import offload
     from llmcompressor.modifiers.gptq import GPTQModifier, base
     from llmcompressor.modifiers.utils.hooks import HooksMixin
     from llmcompressor.observers.imatrix import IMatrixMSEObserver
     from llmcompressor.pipelines.sequential.helpers import Subgraph
+    from llmcompressor.transformers.compression import compressed_tensors_utils
+    from llmcompressor.utils import helpers
 
     entry = importlib.import_module("llmcompressor.entrypoints.oneshot")
     spec = MODELS[name]
-    rank = None if method == "dense" else 128
+    native = method == "native"
+    rank = 128 if method in ("wide", "all") else None
     cutoff = spec["width"] if method == "wide" else 1
+    options = {}
+    if not native:
+        options = dict(hessian_rank=rank, hessian_seed=SEED, hessian_min_width=cutoff)
+    if one_module_at_a_time:
+        options["batched_quantization"] = 1
     recipe = GPTQModifier(
         targets="Linear",
         ignore=[spec["exclude"]],
         scheme="W4A16",
-        hessian_rank=rank,
-        hessian_seed=SEED,
-        hessian_min_width=cutoff,
+        **options,
     )
     loader = torch.utils.data.DataLoader(
         [
@@ -92,12 +109,13 @@ def convert(name, source, method, train, output, *, low_vram=False):
     )
 
     phases, routes, fallbacks = {}, {}, []
+    batches = []
     calls = Counter()
     start = time.perf_counter()
     torch.cuda.reset_peak_memory_stats()
     tokenizer = AutoTokenizer.from_pretrained(source, local_files_only=True)
     model = AutoModelForCausalLM.from_pretrained(source, **LOAD).eval()
-    if not low_vram:
+    if not (native or low_vram or standard_offload):
         model.to("cuda")
     names = {m: n for n, m in model.named_modules()}
     layers = {
@@ -137,6 +155,7 @@ def convert(name, source, method, train, output, *, low_vram=False):
     )
 
     def observe(batch, params, stats, counts):
+        batches.append([names[layer] for layer in batch])
         for layer in batch:
             obs = layer.weight_observer
             if not isinstance(obs, IMatrixMSEObserver) or obs.args.group_size != 128:
@@ -165,7 +184,15 @@ def convert(name, source, method, train, output, *, low_vram=False):
         patch.object(Subgraph, "forward", counted),
         patch.object(GPTQModifier, "on_finalize", finish),
     ):
-        quantize_model(model, tokenizer, recipe, loader, output, low_vram=low_vram)
+        quantize_model(
+            model,
+            tokenizer,
+            recipe,
+            loader,
+            output,
+            low_vram=low_vram,
+            pin_weights=standard_offload,
+        )
     end_phase("export")
     host_peak = peak_rss_bytes()
     tensor_hash, packed = fingerprint(output)
@@ -179,10 +206,15 @@ def convert(name, source, method, train, output, *, low_vram=False):
         model=name,
         revision=spec["rev"],
         method=method,
+        one_module_at_a_time=one_module_at_a_time,
         low_vram=low_vram,
+        standard_offload=standard_offload,
         host_peak_bytes=host_peak,
         config_sha256=digest(output / "config.json"),
         driver_sha256=digest(Path(inspect.getfile(quantize_model))),
+        offload_sha256=digest(Path(offload.__file__)),
+        helpers_sha256=digest(Path(helpers.__file__)),
+        export_sha256=digest(Path(compressed_tensors_utils.__file__)),
         rank=rank,
         min_width=cutoff,
         observer="imatrix_mse",
@@ -202,6 +234,7 @@ def convert(name, source, method, train, output, *, low_vram=False):
         tensors=tensor_hash,
         packed=len(packed),
         factored=len(selected),
+        batches=batches,
         fallbacks=fallbacks,
         weight_bytes=sum(p.stat().st_size for p in output.glob("*.safetensors")),
         phases=phases,
@@ -326,6 +359,14 @@ if __name__ == "__main__":
     torch.backends.cudnn.allow_tf32 = False
     panels = json.loads((Path(root) / "inputs.json").read_bytes())
     protocol = json.loads((Path(root) / "protocol.json").read_bytes())
+    if protocol.get("allocator_limit_mib") is not None:
+        total = torch.cuda.get_device_properties(0).total_memory
+        limit = protocol["allocator_limit_mib"] * 2**20
+        if not 0 < limit <= total:
+            raise ValueError(
+                f"Allocator limit must be between 1 and {total // 2**20} MiB"
+            )
+        torch.cuda.set_per_process_memory_fraction(limit / total, 0)
     if visit == "score":
         result = score(
             name, folder, panels, offload=protocol.get("offload_eval", False)
@@ -344,6 +385,8 @@ if __name__ == "__main__":
                 panels["calibration"],
                 Path(path),
                 low_vram=protocol["low_vram"],
+                standard_offload=protocol.get("standard_offload", False),
+                one_module_at_a_time=protocol.get("one_module_at_a_time", False),
             )
     with (folder / f"{visit}.json").open("x", encoding="utf-8") as file:
         json.dump(result, file, allow_nan=False, indent=2)

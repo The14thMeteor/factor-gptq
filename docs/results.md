@@ -151,6 +151,225 @@ at 3,072 MiB. All seven files from each successful export matched the
 uncapped export for the same text. We did not score these additional
 exports.
 
+## Output projection
+
+LLM Compressor skips the output projection during calibration, but its
+sequential pipeline still loads the weight with the last subgraph. For
+Qwen2.5-7B, that is a 152,064 × 3,584 BF16 matrix (1,039.5 MiB). The
+[calibration patch](../integrations/llmcompressor/README.md#keep-the-output-projection-on-cpu)
+leaves it on CPU. Reading the weight directly or running the real head
+after calibration still loads it on demand.
+
+We tested the patch on an RTX 5090 with CPU-loaded BF16 models, W4A16
+G128, `imatrix_mse` and automatic GPTQ batching. The native runs used
+[LLM Compressor `6bb3b35`](https://github.com/vllm-project/llm-compressor/commit/6bb3b356bc3e71237e5aa63653a4122aba69d22d)
+with its default subgraph boundaries and export path. The Factor GPTQ
+runs used `--low-vram`, which already isolates the head in a separate
+subgraph and saves on CPU. Neither used the writeback patch.
+
+Each cell shows **before → after** in MiB, from loading through export.
+Compare each pair within its column. Allocated memory counts live
+PyTorch tensors. Reserved memory includes the allocator's cached blocks.
+
+| Model | Native allocated | Native reserved | Factor allocated | Factor reserved |
+| --- | ---: | ---: | ---: | ---: |
+| Qwen2.5-7B | 7,788.2 → 6,752.5 | 9,816 → 8,446 | 2,206.2 → 2,206.2 | 4,174 → 3,134 |
+| Qwen3-4B-Instruct-2507 | 2,707.0 → 1,968.6 | 4,460 → 4,460 | 918.6 → 918.6 | 2,080 → 1,338 |
+| SmolLM2-1.7B | 1,573.5 → 1,383.4 | 2,094 → 1,838 | 664.7 → 664.7 | 1,142 → 950 |
+| Qwen2.5-0.5B | 732.9 → 681.8 | 1,164 → 1,164 | 294.6 → 262.8 | 536 → 276 |
+| Pythia-160m | 283.0 → 216.8 | 450 → 450 | 107.9 → 84.5 | 180 → 104 |
+
+Each of the ten pairs produced identical model tensors, configuration
+files and per-token losses after reload (73,608 predictions per pair).
+The same [calibration and evaluation windows](../benchmarks/PROTOCOL.md)
+were used throughout. Each pair kept the same module batches and the
+same number of forward passes. No module fell back to RTN.
+
+Native GPTQ on Qwen2.5-7B gave the same memory peaks across one cold
+and three warm conversions per version. Warm calibration and quantization
+took 59.83, 55.02 and 44.78 s before the change and 59.19, 52.62 and
+44.44 s after it.
+Both series drifted enough that these runs do not establish a speedup.
+The other rows use one cold conversion per version.
+
+With `batched_quantization=1`, native GPTQ used 7,529.2 → 6,493.5 MiB
+on Qwen2.5-7B and 2,611.0 → 1,886.9 MiB on Qwen3-4B. Tensors and losses
+matched within each pair. Changing the batching policy itself can change
+the weights, so we kept it fixed within each comparison.
+
+### Allocator limits on Qwen2.5-7B
+
+We capped the PyTorch CUDA allocator during native GPTQ conversion on
+the same RTX 5090. The separate scoring process ran without a cap. All
+successful exports matched the uncapped run with the same batching
+policy, including the per-token losses.
+
+| Limit | GPTQ batching | PyTorch allocator | Original | Calibration patch |
+| --- | --- | --- | --- | --- |
+| 7,168 / 7,424 / 7,680 MiB | One module | Default | OOM, first block | OOM, first block |
+| 8,192 MiB | Automatic | Default | OOM, last block | OOM, last block |
+| 8,704 MiB | Automatic | Default | OOM, last block | Passed |
+| 8,192 MiB | One module | Default | Passed | Passed |
+| 7,168 MiB | One module | `max_split_size_mb:512` | OOM, last block | Passed |
+
+At 7,168 MiB with the split limit, the patched run allocated 6,498.7 MiB
+and reserved 7,140 MiB at peak. At 8,192 MiB with automatic batching,
+both versions failed to allocate a 1.34 GiB tensor in the final MLP.
+The patched run had 2.50 GiB reserved but unallocated at that point.
+Peak allocations alone do not predict whether a run will fit. PyTorch
+also reported that `expandable_segments` was unsupported on this machine.
+
+We chose 8,704 MiB after observing the patched peak of 8,446 MiB,
+rounding up to the next half GiB. Reversing the run order gave the same
+outcome. This check does not establish a minimum GPU capacity.
+
+### Saving the model
+
+LLM Compressor compares the input and output embeddings before saving.
+The [export patch](../integrations/llmcompressor/README.md#compare-embeddings-on-cpu-during-export)
+uses the copies already on CPU. With both patches, the export phase
+peaked at **32.0 MiB** on all five models, down from 2,630.8 MiB on
+Qwen2.5-7B and 1,886.9 MiB on Qwen3-4B. The calibration phase still
+set the overall peak for these two models.
+
+On Qwen2.5-0.5B, the two changes affected different phases. The table
+shows peak allocated MiB. The last column includes the entire conversion.
+
+| Patches | Calibration and quantization | Export | Overall |
+| --- | ---: | ---: | ---: |
+| None | 732.9 | 681.8 | 732.9 |
+| Calibration | 474.3 | 681.8 | 681.8 |
+| Export | 732.9 | 32.0 | 732.9 |
+| Both | 474.3 | 32.0 | 474.3 |
+
+On Pythia, the export patch lowered the remaining peak from 216.8 to
+209.2 MiB. All five runs with both patches and the export-only controls
+on Qwen2.5-0.5B and Qwen3-4B matched the original tensors, configuration
+and per-token losses.
+
+### Data-free quantization
+
+The export patch alone reduced the overall peak when saving was the
+most memory-intensive step. We used LLM Compressor's `QuantizationModifier`
+with W4A16 G128 and `memoryless_minmax` on CPU-loaded BF16 models, without
+a calibration dataset. Both runs used the default export path. The
+[reproducer](../results/2026-12-21-head/datafree.py) needs only an
+LLM Compressor installation and a local checkpoint.
+
+| Model | Original peak | Patched peak | Conversion limit tested |
+| --- | ---: | ---: | ---: |
+| Qwen2.5-7B | 2,600 MiB | 1,040 MiB | 2,048 MiB |
+| Qwen2.5-0.5B | 650 MiB | 260 MiB | 512 MiB |
+
+The peaks show PyTorch allocations from loading through export without a cap.
+We then set the PyTorch allocator limit just below the size of two BF16
+embedding tables. Both original runs ran out of memory while reading the
+output weight in `_retie_embeddings`. Both patched runs finished. On each
+model, all three successful exports matched on tensors, configuration
+and 73,608 token losses. The [scoring runs](../results/2026-12-21-head/datafree.json.gz)
+used a fresh process without a cap.
+
+### Factor GPTQ with the standard pipeline
+
+We also ran Factor GPTQ through [`oneshot`](../integrations/llmcompressor/README.md#recipe-options)
+on CPU-loaded models with pinned staging, automatic batching and
+`output_dir`. Both versions used the standard subgraph boundaries.
+Only the second had the calibration and export patches.
+
+| Model | Peak allocated (MiB) | Peak reserved (MiB) |
+| --- | ---: | ---: |
+| Qwen2.5-7B | 3,240.7 → 2,206.2 | 5,214 → 3,134 |
+| Qwen3-4B-Instruct-2507 | 1,886.9 → 918.6 | 2,822 → 1,338 |
+| SmolLM2-1.7B | 854.8 → 664.7 | 1,334 → 950 |
+| Qwen2.5-0.5B | 681.8 → 262.8 | 796 → 276 |
+| Pythia-160m | 217.6 → 84.5 | 292 → 104 |
+
+The patched runs matched the `--low-vram` example with the calibration
+patch on both peaks, exported tensors, model configuration and all
+per-token losses. Keeping the head in the last subgraph saved 32
+calibration and 32 propagation passes through a separate subgraph.
+The example still supports installations without the optional patches.
+
+At a **3 GiB PyTorch allocator limit**, the ordinary Factor GPTQ call on
+Qwen2.5-7B ran out of memory in the last decoder block while preparing
+the gate and up projections. With both patches the same call completed
+using 2,205.7 MiB allocated and 2,874 MiB reserved. The host process
+peaked at 19.59 GiB RSS. This run used the default allocator, automatic
+batching and no writeback patch. The exported tensors, configuration,
+module batches and all 73,608 losses matched the uncapped run. Scoring
+ran in a separate process without a cap.
+
+We [repeated both stages](../results/2026-12-21-head/cli.json) with the
+same allocator limit for conversion and scoring in separate processes.
+The Factor GPTQ run at 3 GiB reproduced the conversion peaks above.
+Reloading and scoring used 1,465.3 MiB allocated and 1,992 MiB reserved.
+The native GPTQ run at 7 GiB with one module per batch and
+`max_split_size_mb:512` also passed. Both runs matched their respective
+uncapped exports and all 73,608 token losses. These limits exclude
+the CUDA context and memory allocated outside PyTorch.
+
+### Variable-length text on the RTX 5090
+
+We repeated the [export example](../examples/compress.py) on the same
+32 lines of [calibration text](../results/2026-12-21/README.md#text-export-example)
+as the earlier Windows tests. Each line contained 247–256 tokens. At
+4 GiB, `--standard-offload` with and without the two patches matched
+`--low-vram` on all seven files and all 73,608 token losses.
+
+At **3 GiB**, each change addressed a different allocation. The table
+shows where Qwen2.5-7B ran out of memory with `--standard-offload`.
+A pass includes export, reload and scoring under the same allocator
+limit. All runs use Factor GPTQ. The last four columns vary the
+calibration and export patches independently of the
+[writeback patch](#writeback-optimization).
+
+| Batching | Writeback patch | Neither | Calibration only | Export only | Both |
+| --- | --- | --- | --- | --- | --- |
+| Automatic | No | First block | First block | First block | First block |
+| Automatic | Yes | Last block | Export | Last block | Passed |
+| One module | No | Last block | Export | Last block | Passed |
+
+The first block needed another 482 MiB for the GPTQ error update.
+In the last block, the failed requests were 518 MiB with automatic
+batching and 242 MiB with one module per batch. Both export failures
+occurred when `_retie_embeddings` tried to load the 1.02 GiB output
+weight for comparison.
+
+With automatic batching, all three patches reproduced the seven files
+and token losses from 4 GiB. With one module per batch, the two output
+projection patches matched `--low-vram --one-module-at-a-time`. That
+command also finished at 3 GiB with the Factor GPTQ patch alone.
+
+Switching from automatic batching to one module per batch changed
+`model.safetensors` and `recipe.yaml`. Official perplexity went from
+8.21933 to 8.25275 and reserved-set perplexity from 9.08692 to 9.08351.
+See the [measurements](../results/2026-12-21-head/text.json.gz) and
+[commands](../benchmarks/README.md#output-projection).
+
+### Compatibility
+
+Three additional models used 8 × 64 synthetic calibration tokens and
+a separate 17-token forward pass. The complete state and logits matched
+in each pair. These checks did not include export or perplexity scoring.
+
+| Model | Quantization target | Output projection during calibration |
+| --- | --- | --- |
+| SciBERT | W4A16 GPTQ, 73 linear layers | Skipped the weight and bias of `cls.predictions.decoder` |
+| GPT-2 | W4A16 GPTQ, `lm_head` only | Loaded the explicitly targeted weight in both runs |
+| OLMoE-1B-7B | Static W8A8, 64 attention projections | Skipped the unused vocabulary projection |
+
+With two CPU processes using Gloo, both patches preserved distributed
+cache reads. The Llama checkpoint round trip passed. In two additional
+Qwen3 MoE tests, the sequential pipeline produced identical tensors
+before and after the patches, but both versions differed from the
+eager reference. Enabling GPTQ parameter broadcasts on CPU in the test
+harness resolved both differences. The patches leave that setting
+unchanged. These checks did not exercise multi-GPU execution.
+
+[Raw measurements and loss hashes](../results/2026-12-21-head/pairs.json.gz)
+· [Additional checks](../results/2026-12-21-head/checks.json)
+· [Reproduction](../benchmarks/README.md#output-projection)
+
 ## RTX 3080
 
 We quantized and scored Qwen2.5-7B on a 10 GB RTX 3080 with as little
@@ -247,8 +466,9 @@ We [repeated the change](../results/2026-12-21/head-full.json.gz) on the
 unrestricted card without the writeback patch. The sampled conversion
 peak fell by the same amount, from 4,250 to 3,210 MiB. Peak PyTorch
 allocation stayed at 2,181.8 MiB. Both output-layer experiments preserved
-all seven files and every token loss. We have only tested this change
-with an untied, unquantized output projection.
+all seven files and every token loss. These RTX 3080 runs used an
+untied, unquantized output projection. The [subsequent RTX 5090
+tests](#output-projection) also cover models with shared embeddings.
 
 ![Sampled memory during conversion with writeback. Keeping the output layer on CPU removes the 1,040 MiB increase at 47 seconds.](../results/2026-12-21/output-head.svg)
 

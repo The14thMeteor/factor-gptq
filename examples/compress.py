@@ -18,8 +18,16 @@ def main():
     )
     p.add_argument("--rank", type=int, default=128)
     p.add_argument("--dense", action="store_true", help="use dense GPTQ as a control")
-    p.add_argument(
-        "--low-vram", action="store_true", help="keep inactive weights on CPU"
+    placement = p.add_mutually_exclusive_group()
+    placement.add_argument(
+        "--low-vram",
+        action="store_true",
+        help="isolate the output layer and save on CPU",
+    )
+    placement.add_argument(
+        "--standard-offload",
+        action="store_true",
+        help="load on CPU, use pinned staging and save through oneshot",
     )
     p.add_argument(
         "--one-module-at-a-time",
@@ -81,7 +89,7 @@ def main():
         dtype=torch.bfloat16,
         attn_implementation="sdpa",
     ).eval()
-    if not args.low_vram:
+    if not (args.low_vram or args.standard_offload):
         model.to("cuda")
     head = model.get_output_embeddings()
     names = {module: name for name, module in model.named_modules()}
@@ -106,7 +114,15 @@ def main():
         targets="Linear", ignore=[names[head]], scheme="W4A16", **options
     )
     loader = torch.utils.data.DataLoader(samples, batch_size=None)
-    quantize_model(model, tokenizer, modifier, loader, args.out, low_vram=args.low_vram)
+    quantize_model(
+        model,
+        tokenizer,
+        modifier,
+        loader,
+        args.out,
+        low_vram=args.low_vram,
+        pin_weights=args.standard_offload,
+    )
 
 
 if __name__ == "__main__":

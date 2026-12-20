@@ -1,0 +1,113 @@
+{
+  "protocol": "Fresh CLI runs on Qwen2.5-7B. The 3072 MiB run used Factor GPTQ with both patches. The 7168 MiB run used native GPTQ with the calibration patch only. Conversion and scoring ran in separate processes with the same PyTorch allocator limit. We checked tensors, config, batches and all 73,608 token losses against the uncapped run of the same method.",
+  "files": {
+    "worker.py": "7a2bc40ba7a11660880447343e5ff9e31f172bdd49333690492e3957ad98a260",
+    "model.py": "2c6e8f6050218ac2b22316297ddbf79527ee5657c4c0c3fcaa18eb6969584e01",
+    "inputs.py": "7635f9dc92b74a0909aae03ffd57854fb09964b73cbc16709c0f7fd0a0e0d35d",
+    "metrics.py": "35d76ecb07428a238b064238a48bca959be326b63392d74120d14c66a1702ef8",
+    "PROTOCOL.md": "558d7ec8747cbe639f075f654d728f35a4f0ecdbeaafa3921e9893709a2e4c30",
+    "windows.json.gz": "4cab04f2c7234704baacf4b7fa5f174baff544f4dca1f68bcc73fb80803103a8",
+    "models.json": "fc071638c8ab1ff1ad9dae4a76d3e239e902f360c80f4d80372ce2d339198bfe",
+    "llmcompressor.py": "21f03b5f425c8099da088b674e30eb7dc82115765363d275e06c6c2be1412b15",
+    "OFFLOAD.md": "cbab08fe13a171bca431af1c184d093309f60798ed7c8d2fbab83cb80e5fdfa7"
+  },
+  "standard": {
+    "id": "qwen25-7b",
+    "limit_mib": 3072,
+    "options": {
+      "standard_offload": true,
+      "one_module_at_a_time": false,
+      "allocator_config": null
+    },
+    "batches": {
+      "count": 112,
+      "digest": "67ee1182e3f68a50ce250d7c71bc63ab5ad9e5dac237ff9d6464918c4b8eda03"
+    },
+    "tensors": "e57cfda4461790b1b3b0a5b1e9c08564e79b8a1c1d8ecbc3be0f72f76a1eaaa3",
+    "config_sha256": "779f5dc8e750205b75e560ef233f36ec39075602f1de7c74a5dec956498cf9b7",
+    "loss_sha256": "fd7da3ef3a3189e5d3a0a880b17270cab1359a8f8f24e26ba132c8fe1ca8e397",
+    "phases": {
+      "load": {
+        "seconds": 5.376010500003758,
+        "peak_bytes": 0,
+        "reserved_bytes": 0
+      },
+      "setup": {
+        "seconds": 0.002580899999884423,
+        "peak_bytes": 0,
+        "reserved_bytes": 0
+      },
+      "quantize": {
+        "seconds": 35.85764699999709,
+        "peak_bytes": 2312794112,
+        "reserved_bytes": 3013607424
+      },
+      "export": {
+        "seconds": 2.1142554999969434,
+        "peak_bytes": 33555456,
+        "reserved_bytes": 3013607424
+      }
+    },
+    "host_peak_bytes": 21067587584,
+    "score": {
+      "subgraph_forwards": 3600,
+      "forwards": 0,
+      "seconds": 31.129466099999263,
+      "peak_bytes": 1536443392,
+      "reserved_bytes": 2088763392,
+      "host_peak_bytes": 17647144960
+    }
+  },
+  "native": {
+    "id": "qwen25-7b",
+    "limit_mib": 7168,
+    "options": {
+      "standard_offload": false,
+      "one_module_at_a_time": true,
+      "allocator_config": "max_split_size_mb:512"
+    },
+    "batches": {
+      "count": 196,
+      "digest": "d65b15ae743633541eb4260d5a9db14e39133abc86c1ab00f42bb8c5241a52f2"
+    },
+    "tensors": "61ee78b9fded6d3da23b992aa3f107825dd8162066165abb2b52bb39be67e766",
+    "config_sha256": "779f5dc8e750205b75e560ef233f36ec39075602f1de7c74a5dec956498cf9b7",
+    "loss_sha256": "2245f8926534f756c63b0faa3a12ac11e0c4097c948e451536c1aa9f083349dd",
+    "phases": {
+      "load": {
+        "seconds": 5.682764099998167,
+        "peak_bytes": 0,
+        "reserved_bytes": 0
+      },
+      "setup": {
+        "seconds": 0.002933900002972223,
+        "peak_bytes": 0,
+        "reserved_bytes": 0
+      },
+      "quantize": {
+        "seconds": 59.658093799997005,
+        "peak_bytes": 6814417408,
+        "reserved_bytes": 7486832640
+      },
+      "export": {
+        "seconds": 2.355722100001003,
+        "peak_bytes": 2759858688,
+        "reserved_bytes": 7325351936
+      }
+    },
+    "host_peak_bytes": 17255882752,
+    "score": {
+      "subgraph_forwards": 3600,
+      "forwards": 0,
+      "seconds": 31.290424099999655,
+      "peak_bytes": 1537360896,
+      "reserved_bytes": 2499805184,
+      "host_peak_bytes": 17644089344
+    }
+  },
+  "native_original": {
+    "status": "oom",
+    "log_sha256": "5689e527e92842a81d48bccb3ce507ff17a4824f640447b01771e1d462988044",
+    "last_attempt": "model.layers.27.mlp.down_proj"
+  }
+}
