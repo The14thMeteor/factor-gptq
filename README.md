@@ -79,6 +79,12 @@ In the offloaded 7B run with Factor GPTQ, PyTorch reserved up to 4,174 MiB
 on the GPU and the process used up to 19.61 GiB of host memory. The CUDA
 context needs additional space. See [timings and memory measurements](docs/results.md#weight-placement).
 
+For perplexity evaluation, `benchmarks/model.py` loads the entire model
+on the GPU by default. With [`--offload-eval`](benchmarks/README.md#scoring-with-cpu-offload),
+it loads one block at a time. On the same 7B Factor GPTQ checkpoint, peak
+allocation during scoring fell from 15.81 GiB to 1.43 GiB. Scoring time
+increased from 14.16 s to 34.39 s.
+
 The [perplexity test](docs/results.md#perplexity) requires the one-sided 95% upper
 confidence bound on the relative increase over dense GPTQ to stay at or
 below 1%. Qwen2.5-7B, Qwen3-4B, Qwen2.5-0.5B and SmolLM2-1.7B passed on both

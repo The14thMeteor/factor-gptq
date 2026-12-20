@@ -29,7 +29,9 @@ other 168 quantized linear layers use dense GPTQ in both runs.
 With CPU offload, calibration and quantization took 54.09–57.98 s for
 dense GPTQ and 38.61–39.86 s for Factor GPTQ. The median fell by 30.7%.
 With weights on GPU, the corresponding ranges were 49.91–53.98 s and
-31.88–36.56 s. The separate scoring process used 15.81 GiB of GPU memory.
+31.88–36.56 s. The separate scoring process used 15.81 GiB of GPU memory
+with the full model on GPU. [Layerwise scoring](#scoring-with-cpu-offload)
+reduced this to 1.43 GiB.
 
 For Factor GPTQ alone, offload saved another 13.80 GiB of GPU allocation,
 increased peak host RSS by 4.29 GiB and added 6.82 s to the median
@@ -154,6 +156,34 @@ paired bootstrap samples of articles.
 Pythia-160m missed the threshold on both sets. On `official` the point
 estimate was below 1.01, but the upper bound reached 1.02540.
 
+### Scoring with CPU offload
+
+We [rescored each of the ten checkpoints](../results/2026-12-20/scoring.json.gz)
+from the CPU-offloaded conversions. The original scorer kept the model on GPU.
+The first offload implementation (`43bdcc0`) transferred weights for every
+article. [`--offload-eval`](../benchmarks/README.md#scoring-with-cpu-offload)
+now runs each block on all 120 articles before loading the next block.
+It keeps intermediate activations on CPU and computes cross-entropy in
+chunks of 64 tokens.
+
+Both offload implementations reproduced all 736,080 token losses, the
+article sums and the confidence bounds, including both Pythia failures.
+Each used a 4 GiB PyTorch allocator limit on the RTX 5090. The table covers
+the five Factor GPTQ exports. Each time comes from a single scoring run,
+including decompression and excluding checkpoint loading.
+
+| Model | Allocated, resident | Allocated, layerwise | Reserved, layerwise | Resident | Offload per article | Layerwise |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Qwen2.5-7B | 16,189.5 MiB | 1,465.3 MiB | 1,992 MiB | 14.16 s | 215.34 s | 34.39 s |
+| Qwen3-4B-Instruct-2507 | 9,292.9 MiB | 1,160.9 MiB | 1,320 MiB | 8.84 s | 132.68 s | 34.36 s |
+| Qwen2.5-0.5B | 2,469.6 MiB | 668.2 MiB | 890 MiB | 18.32 s | 39.64 s | 24.60 s |
+| SmolLM2-1.7B | 3,800.3 MiB | 356.0 MiB | 432 MiB | 15.55 s | 72.33 s | 24.98 s |
+| Pythia-160m | 839.2 MiB | 233.3 MiB | 298 MiB | 10.50 s | 22.48 s | 19.09 s |
+
+The 7B process used up to 16.44 GiB of host memory during layerwise
+evaluation. On Qwen3-4B, scoring required more GPU memory than the
+918.6 MiB used during conversion.
+
 ## Original Qwen3-4B timings
 
 The [2026-12-19 runs](../results/2026-12-19/qwen3.json.gz) used the
@@ -218,11 +248,15 @@ projection cutoff. No conversion in the table fell back to round-to-nearest.
 | Qwen2.5-7B on GPU, 8 conversions and 2 reloads | 7,424 | 7,424 | 240 | 147,216 |
 | Qwen2.5-7B with CPU offload, 8 conversions and 2 reloads | 7,680 | 7,680 | 240 | 147,216 |
 | Two Qwen2.5-7B writeback checks with CPU offload | 1,920 | 1,920 | 0 | 0 |
+| Scoring with transfers per article, 10 reloads | 0 | 0 | 1,200 | 736,080 |
+| Layerwise scoring, 10 reloads | 0 | 0 | 32,160 subgraph calls | 736,080 |
 
 The table excludes the allocator tests and the example below.
 Calibration and propagation count subgraph calls. With CPU offload, the
-separate output head adds 32 calls of each kind per conversion. Scoring
-counts full model calls. No run used backpropagation or Hessian-vector products.
+separate output head adds 32 calls of each kind per conversion.
+Scoring counts full model calls except for layerwise scoring, which
+executes one subgraph per article at a time. No run used backpropagation
+or Hessian-vector products.
 
 Separately, we ran [compress.py](../examples/compress.py) on Qwen2.5-0.5B
 with four synthetic calibration lines. Both placements produced identical

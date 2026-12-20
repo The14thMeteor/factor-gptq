@@ -19,7 +19,8 @@ The default command reads the [four model reports and writeback checks](../resul
 `--low-vram` compares [GPU and CPU weight placement](OFFLOAD.md) for both
 methods on five models. It compares the recorded SHA-256 hashes of the
 weight files, tensor hashes, model configurations and per-article losses.
-For the original four models, it also checks against the earlier reports.
+It also checks the [offloaded scoring runs](../docs/results.md#scoring-with-cpu-offload)
+and the original four model reports.
 `--historical` reads the [earlier four-model and five-GPU runs](data/historical.json.gz).
 
 Each line gives the perplexity ratio to dense GPTQ and its one-sided
@@ -142,9 +143,9 @@ articles checks numerical agreement with the original evaluation.
 
 ### Allocator limits
 
-The [allocator tests](../docs/results.md#allocator-limits) used
-fresh processes. To set a 4 GiB limit in a conversion process, run this
-before loading the model.
+The [allocator tests](../docs/results.md#allocator-limits) used fresh
+processes. To set a 4 GiB limit in a conversion or scoring worker, run
+this before loading the model.
 
 ```python
 import torch

@@ -57,7 +57,9 @@ python examples/compress.py ./Qwen2.5-7B ./calibration.txt --low-vram --out runs
 
 按需加载时，常规 GPTQ 的校准和量化耗时为 56.18 秒，Factor GPTQ 为 38.93 秒。让权重常驻 GPU，Factor GPTQ 用时 32.11 秒。耗时均为预热后三次运行的中位数。
 
-用 Factor GPTQ 量化 7B 模型并按需加载权重时，PyTorch 实际分配的显存峰值为 2,206.2 MiB，预留的显存峰值为 4,174 MiB。进程最多占用 19.61 GiB 系统内存。估算所需显存时还要留出 CUDA 上下文等开销。详见[耗时和内存统计](docs/results.md#weight-placement)。
+用 Factor GPTQ 和 `--low-vram` 量化 7B 模型时，进程最多占用 19.61 GiB 系统内存。PyTorch 最多预留了 4,174 MiB 显存，其中包括表中已分配的部分。估算所需显存时还要考虑 CUDA 上下文等开销。详见[显存和耗时](docs/results.md#weight-placement)。
+
+评测困惑度时，`benchmarks/model.py` 默认将整个模型加载到 GPU。加上 [`--offload-eval`](benchmarks/README.md#scoring-with-cpu-offload) 后，脚本逐层加载权重。以 Factor GPTQ 导出的 7B 模型为例，评测时的显存分配峰值从 15.81 GiB 降至 1.43 GiB，耗时从 14.16 秒增加到 34.39 秒。
 
 [困惑度评测](docs/results.md#perplexity)以常规 GPTQ 为基准，要求困惑度相对增幅的单侧 95% 置信上限不超过 1%。Qwen2.5-7B、Qwen3-4B、Qwen2.5-0.5B 和 SmolLM2-1.7B 通过了两组测试，Pythia-160m 两组都未通过。
 

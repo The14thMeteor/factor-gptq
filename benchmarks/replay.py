@@ -113,10 +113,7 @@ def replay(path):
         layers = f"{rows[0]['factored']}/{rows[0]['packed']} factored"
         print(f"{method:8} {time:>10}   {memory}   {layers}")
         if scored.get("offload_eval"):
-            print(
-                f"  Scoring with CPU offload: {scored['peak_bytes'] / 2**20:.1f} MiB "
-                f"allocated, {scored['seconds']:.1f} s"
-            )
+            print_scoring(method, scored)
     print("PPL ratio [one-sided 95% upper], official then reserved")
     for method, scored in report["scores"].items():
         if method != "dense":
@@ -131,8 +128,32 @@ def replay(path):
     return report
 
 
+def print_scoring(method, row):
+    print(
+        f"  {method:5} scoring with CPU offload | "
+        f"{row['peak_bytes'] / 2**20:.1f} MiB allocated, "
+        f"{row['reserved_bytes'] / 2**20:.1f} MiB reserved, {row['seconds']:.2f} s"
+    )
+
+
+def compare_scoring(model, reference, runs):
+    for method, expected in reference.items():
+        checks = runs[method]
+        for mode in ("per_article", "per_layer"):
+            row = checks[mode]
+            if (
+                not row["offload_eval"]
+                or row["loss_sha256"] != checks["original_sha256"]
+                or row["tensors"] != expected["tensors"]
+                or row["sums"] != expected["sums"]
+            ):
+                raise ValueError(f"{model}/{method} {mode} scoring differs")
+        print_scoring(method, checks["per_layer"])
+
+
 def compare_placements(results):
     files = load_report(results / "checkpoint-files.json")["models"]
+    scores = load_report(results / "scoring.json.gz")["scores"]
     for model in MODELS:
         resident = replay(results / f"{model}-resident.json.gz")
         offload = replay(results / f"{model}-offload.json.gz")
@@ -156,9 +177,9 @@ def compare_placements(results):
                         raise ValueError(f"{model}/{method} {key} differ")
         for method in reference["methods"]:
             left, right = (r["conversions"][method][0] for r in (resident, offload))
-            file = files[model][method]
-            if file["resident"] != file["offload"] or not (
-                left["weight_bytes"] == file["bytes"] == right["weight_bytes"]
+            checkpoint = files[model][method]
+            if checkpoint["resident"] != checkpoint["offload"] or not (
+                left["weight_bytes"] == checkpoint["bytes"] == right["weight_bytes"]
             ):
                 raise ValueError(f"{model}/{method} checkpoint hash or size differs")
             for key in (
@@ -176,6 +197,7 @@ def compare_placements(results):
         print(
             "Tensor hashes, model configs and per-article losses match across placements."
         )
+        compare_scoring(model, resident["scores"], scores[model])
 
 
 def controls(path, reference):
