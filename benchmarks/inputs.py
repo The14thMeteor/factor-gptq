@@ -28,7 +28,8 @@ def digest(path, git_blob=False):
 
 
 def windows(name):
-    return json.loads(gzip.decompress((DATA / "windows.json.gz").read_bytes()))[name]
+    key = MODELS[name].get("windows", name)
+    return json.loads(gzip.decompress((DATA / "windows.json.gz").read_bytes()))[key]
 
 
 def prepare(name, model_dir, corpus_dir, download=False):

@@ -43,3 +43,19 @@ quantization separately from loading and saving. Count both calibration
 and propagation subgraph forwards, including any extra head subgraph.
 Scoring runs in a separate process with the entire model on GPU. Its
 memory and timing are excluded from conversion measurements.
+
+## Qwen2.5-7B
+
+The first four comparisons used commit `faaff58`. We added
+[Qwen2.5-7B](https://huggingface.co/Qwen/Qwen2.5-7B/tree/d149729398750b98c0af14eb82c78cfe92750796)
+to test a wider MLP. The 28 `down_proj` layers have 18,944 input
+features. The tokenizer files match Qwen2.5-0.5B, so use its frozen
+windows and verify all token hashes.
+
+Run one cold and three warm conversions per method and placement.
+Use the same rank, observer, group size, seeds and perplexity test as
+above. Compare the two placements directly. This model has no earlier
+report. The primary measurement is peak allocated GPU memory from
+loading through export for dense and Factor GPTQ with CPU offload.
+Report the GPU-resident comparison separately. Keep all results,
+including any failed perplexity bounds or tensor mismatches.

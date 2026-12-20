@@ -11,6 +11,7 @@ from inputs import DATA, MODELS, digest
 from metrics import compare
 
 HISTORY = DATA / "historical.json.gz"
+ORIGINAL_MODELS = ("qwen3", "qwen25", "smol", "pythia")
 ARCHIVE_SHA = "e9fea1c0223ac8b9916afc7d42413ab0adfdf1088c4d199ae3b5f5c46fac4bde"
 
 
@@ -123,7 +124,7 @@ def replay(path):
 
 
 def compare_placements(results):
-    for model in MODELS:
+    for model in ORIGINAL_MODELS:
         resident = replay(results / f"{model}-resident.json.gz")
         offload = replay(results / f"{model}-offload.json.gz")
         original = load_report(results.parent / "2026-12-19" / f"{model}.json.gz")
@@ -197,7 +198,7 @@ if __name__ == "__main__":
         controls(results / "writeback.json", results / "qwen3-offload.json.gz")
     else:
         results = DATA.parents[1] / "results" / "2026-12-19"
-        for path in args.report or [results / f"{m}.json.gz" for m in MODELS]:
+        for path in args.report or [results / f"{m}.json.gz" for m in ORIGINAL_MODELS]:
             replay(path)
         if not args.report:
             controls(results / "controls.json", results / "qwen3.json.gz")

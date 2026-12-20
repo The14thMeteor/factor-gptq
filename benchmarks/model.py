@@ -87,8 +87,7 @@ def main():
     ]
     protocol += [DATA / "windows.json.gz", DATA / "models.json"]
     protocol.append(HERE.parent / "src" / "factor_gptq" / "llmcompressor.py")
-    if args.low_vram:
-        protocol.append(HERE / "OFFLOAD.md")
+    protocol.append(HERE / "OFFLOAD.md")
     record = dict(
         model=args.model,
         system=platform.system(),
