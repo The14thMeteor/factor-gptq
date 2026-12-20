@@ -8,7 +8,7 @@ from pathlib import Path
 from statistics import median
 
 from inputs import DATA, MODELS, digest
-from metrics import compare
+from metrics import compare, perplexities
 
 HISTORY = DATA / "historical.json.gz"
 ORIGINAL_MODELS = ("qwen3", "qwen25", "smol", "pythia")
@@ -114,6 +114,13 @@ def replay(path):
         print(f"{method:8} {time:>10}   {memory}   {layers}")
         if scored.get("offload_eval"):
             print_scoring(method, scored)
+    if protocol.get("methods") == ["wide"]:
+        ppl = perplexities(report["scores"]["wide"]["sums"])
+        for panel, value in ppl.items():
+            if not math.isclose(value, report["summary"]["wide"]["ppl"][panel]):
+                raise ValueError(f"Recomputed perplexity differs for {panel}")
+            print(f"{panel:8} PPL {value:.5f}")
+        return report
     print("PPL ratio [one-sided 95% upper], official then reserved")
     for method, scored in report["scores"].items():
         if method != "dense":

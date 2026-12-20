@@ -7,15 +7,24 @@ import numpy as np
 from inputs import SHAPES
 
 
-def paired(reference, candidate, panel):
+def _article_losses(sums, panel):
     count, size = SHAPES[panel]
-    a, b = np.asarray([reference, candidate], dtype=np.float64) / (size - 1)
-    if (
-        a.shape != (count,)
-        or not np.isfinite(a + b).all()
-        or np.minimum(a, b).min() < 0
-    ):
+    losses = np.asarray(sums, dtype=np.float64) / (size - 1)
+    if losses.shape != (count,) or not np.isfinite(losses).all() or losses.min() < 0:
         raise ValueError(f"Invalid article losses for {panel}")
+    return losses
+
+
+def perplexities(sums):
+    return {
+        p: math.exp(_article_losses(sums[p], p).mean())
+        for p in ("official", "reserved")
+    }
+
+
+def paired(reference, candidate, panel):
+    count, _ = SHAPES[panel]
+    a, b = _article_losses(reference, panel), _article_losses(candidate, panel)
     delta = b - a
     rng = np.random.Generator(np.random.PCG64(20261219))
     means = rng.choice(delta, size=(10_000, count), replace=True).mean(axis=1)

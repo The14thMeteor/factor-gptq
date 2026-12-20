@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 from inputs import DATA, MODELS, digest, prepare
-from metrics import compare
+from metrics import compare, perplexities
 
 HERE = Path(__file__).resolve().parent
 
@@ -61,8 +61,12 @@ def main():
     parser.add_argument(
         "--warm-runs", type=int, default=0, help="per method after the first export"
     )
-    parser.add_argument(
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument(
         "--all-layers", action="store_true", help="add the all-layer ablation"
+    )
+    selection.add_argument(
+        "--factor-only", action="store_true", help="skip the dense GPTQ baseline"
     )
     parser.add_argument(
         "--low-vram", action="store_true", help="offload weights during conversion"
@@ -83,7 +87,9 @@ def main():
     inputs = prepare(args.model, source, corpus, args.download)
     root.mkdir(parents=True)
     (root / "inputs.json").write_text(json.dumps(inputs))
-    methods = ["dense", "wide"] + (["all"] if args.all_layers else [])
+    methods = ["wide"] if args.factor_only else ["dense", "wide"]
+    if args.all_layers:
+        methods.append("all")
     protocol = [
         HERE / n
         for n in ("worker.py", "model.py", "inputs.py", "metrics.py", "PROTOCOL.md")
@@ -138,7 +144,9 @@ def main():
             / 2**20,
             host_peak_mib=max(r["host_peak_bytes"] for r in rows) / 2**20,
         )
-        if m != "dense":
+        if args.factor_only:
+            summary[m]["ppl"] = perplexities(scores[m]["sums"])
+        elif m != "dense":
             summary[m]["quality"] = compare(scores["dense"]["sums"], scores[m]["sums"])
     report = dict(
         protocol=record, conversions=conversions, scores=scores, summary=summary

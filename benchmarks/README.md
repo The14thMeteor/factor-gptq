@@ -121,11 +121,17 @@ With `--offload-eval`, each decoder block processes all articles before
 the next block moves to the GPU. LLM Compressor stores the intermediate
 activations in host memory. The benchmark computes cross-entropy in chunks
 of 64 tokens to limit FP32 memory use while the output head is on the GPU.
-The option is independent of `--low-vram`. You still need enough GPU
-memory for the dense conversion.
+The option is independent of `--low-vram`.
+
+If the dense GPTQ baseline exceeds the available memory, use
+`--factor-only` to quantize, export and reload Factor GPTQ alone. The
+report gives perplexity for each panel. A paired comparison requires
+both methods.
 
 ```sh
 python benchmarks/model.py qwen25-7b --download --low-vram --offload-eval --out runs/qwen7b-offload-eval
+python benchmarks/model.py qwen25-7b --download --low-vram --offload-eval --factor-only --out runs/qwen7b-factor
+python benchmarks/replay.py runs/qwen7b-factor/report.json
 ```
 
 To check this option, rescore each of the ten original CPU-offloaded
