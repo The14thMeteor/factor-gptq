@@ -158,6 +158,13 @@ This limits PyTorch's allocator. Other GPU allocations, including the
 CUDA context, can take additional memory. Set `PYTORCH_ALLOC_CONF` before
 starting Python only for the runs that specify it.
 
+For the [Windows measurements](../docs/results.md#dedicated-gpu-memory-on-windows),
+we sampled `GPU Process Memory(pid_<worker>_*)\Dedicated Usage` for the
+Python worker on one GPU. We waited 50 ms between reads. The actual
+median interval was 62 ms. The archive stores elapsed milliseconds and
+bytes. A null reading means the counter disappeared during shutdown.
+`replay.py --low-vram` recomputes the maximum from the valid samples.
+
 ### Inputs and methods
 
 Before quantization the driver verifies the [model files](data/models.json),

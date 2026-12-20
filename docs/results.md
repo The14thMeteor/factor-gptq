@@ -111,8 +111,45 @@ With the [writeback patch](#writeback-optimization), a 1,024 MiB limit
 and `max_split_size_mb:512`, Factor GPTQ finished three times with a
 reservation of 1,014 MiB. All three exports matched the unrestricted
 checkpoint. Dense GPTQ ran out of memory with the same settings. These
-limits apply only to PyTorch's allocator on the test machine. The
-example leaves allocator settings unchanged.
+limits apply only to PyTorch's allocator on the test machine.
+
+### Dedicated GPU memory on Windows
+
+We repeated the [7B benchmark](../benchmarks/README.md#scoring-with-cpu-offload)
+with `--low-vram --offload-eval`. We sampled the Windows GPU Process
+Memory counter for each worker, including memory outside PyTorch's
+allocator. The table gives the highest reading in each run. The median
+interval was 62 ms, so a short peak could fall between samples.
+
+| Qwen2.5-7B conversion | Allocator limit | PyTorch allocated | PyTorch reserved | Windows dedicated |
+| --- | ---: | ---: | ---: | ---: |
+| Dense GPTQ | Default | 6,752.5 MiB | 8,426 MiB | 9,087 MiB |
+| Factor GPTQ | Default | 2,206.2 MiB | 4,174 MiB | 4,837 MiB |
+| Dense GPTQ + writeback | Default | 6,234.5 MiB | 6,574 MiB | 7,235 MiB |
+| Factor GPTQ + writeback | Default | 1,654.8 MiB | 3,692 MiB | 4,355 MiB |
+| Factor GPTQ | 4,096 MiB | 2,206.2 MiB | 3,134 MiB | 3,797 MiB |
+| Factor GPTQ | 3,072 MiB | 2,205.7 MiB | 2,874 MiB | 3,537 MiB |
+| Factor GPTQ + writeback | 3,072 MiB | 1,654.8 MiB | 2,652 MiB | 3,315 MiB |
+
+With the default allocator and no writeback patch, Factor GPTQ saved
+4.15 GiB of dedicated memory in the sampled peaks. For these 256-token
+windows, a [3,072 MiB allocator limit](../integrations/llmcompressor/README.md#limiting-the-cuda-allocator)
+saved another 1.27 GiB by reducing the allocator's reserve. Each row
+matched the original tensors and config for its method. The two scoring
+processes each peaked at 2,578 MiB of dedicated GPU memory.
+
+The [raw samples and conversion records](../results/2026-12-20/windows-memory.json.gz)
+come from one RTX 5090. Other applications and the display can also use
+GPU memory. These measurements do not establish a minimum card size.
+
+We also [tested the export example](../results/2026-12-20/example-allocator.json.gz)
+with 32 lines of text. Decoding the calibration windows, normalizing
+whitespace and tokenizing again gave 247–256 tokens per line. With a
+3,072 MiB limit, Factor GPTQ failed to allocate 482 MiB in the first
+decoder block. It finished at 4,096 MiB and, with the writeback patch,
+at 3,072 MiB. All seven files from each successful export matched the
+uncapped export for the same text. We did not score these additional
+exports.
 
 ## Original GPU-resident benchmark
 
@@ -250,8 +287,10 @@ projection cutoff. No conversion in the table fell back to round-to-nearest.
 | Two Qwen2.5-7B writeback checks with CPU offload | 1,920 | 1,920 | 0 | 0 |
 | Scoring with transfers per article, 10 reloads | 0 | 0 | 1,200 | 736,080 |
 | Layerwise scoring, 10 reloads | 0 | 0 | 32,160 subgraph calls | 736,080 |
+| Windows memory measurements, 7 conversions and 2 reloads | 6,720 | 6,720 | 7,200 subgraph calls | 147,216 |
+| 7B text example, 3 conversions and 1 failed attempt | 2,944 | 2,912 | 0 | 0 |
 
-The table excludes the allocator tests and the example below.
+The table excludes the earlier allocator probes and the 0.5B example below.
 Calibration and propagation count subgraph calls. With CPU offload, the
 separate output head adds 32 calls of each kind per conversion.
 Scoring counts full model calls except for layerwise scoring, which

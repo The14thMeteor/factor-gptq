@@ -218,6 +218,21 @@ def controls(path, reference):
         print(f"{label:14} out of memory")
 
 
+def windows_memory(path):
+    study = load_report(path)
+    print("\nQwen2.5-7B | highest sampled Windows dedicated GPU memory")
+    examples = load_report(path.with_name("example-allocator.json.gz"))["runs"]
+    traces = study["traces"] | {f"example-{k}": v for k, v in examples.items()}
+    for label, trace in traces.items():
+        if trace.get("out_of_memory"):
+            print(f"{label:24} out of memory")
+            continue
+        peak = max(size for _, size in trace["samples_ms_bytes"] if size is not None)
+        if peak != trace["peak_bytes"]:
+            raise ValueError(f"{label} peak differs from the Windows samples")
+        print(f"{label:24} {peak / 2**20:.1f} MiB")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -244,6 +259,7 @@ if __name__ == "__main__":
         controls(
             results / "qwen25-7b-controls.json", results / "qwen25-7b-offload.json.gz"
         )
+        windows_memory(results / "windows-memory.json.gz")
     else:
         results = DATA.parents[1] / "results" / "2026-12-19"
         for path in args.report or [results / f"{m}.json.gz" for m in ORIGINAL_MODELS]:

@@ -57,7 +57,7 @@ python examples/compress.py ./Qwen2.5-7B ./calibration.txt --low-vram --out runs
 
 按需加载时，常规 GPTQ 的校准和量化耗时为 56.18 秒，Factor GPTQ 为 38.93 秒。让权重常驻 GPU，Factor GPTQ 用时 32.11 秒。耗时均为预热后三次运行的中位数。
 
-用 Factor GPTQ 和 `--low-vram` 量化 7B 模型时，进程最多占用 19.61 GiB 系统内存。PyTorch 最多预留了 4,174 MiB 显存，其中包括表中已分配的部分。估算所需显存时还要考虑 CUDA 上下文等开销。详见[显存和耗时](docs/results.md#weight-placement)。
+按需加载 7B 模型时，Factor GPTQ 的系统内存峰值为 19.61 GiB。我们还在 Windows 上单独测了[进程的专用显存用量](docs/results.md#dedicated-gpu-memory-on-windows)。算上 PyTorch 预留的显存和 CUDA 上下文等开销，常规 GPTQ 最高占用 9,087 MiB，Factor GPTQ 最高占用 4,837 MiB。显存紧张时，可以[给 PyTorch 设置分配上限](integrations/llmcompressor/README.md#limiting-the-cuda-allocator)。
 
 评测困惑度时，`benchmarks/model.py` 默认将整个模型加载到 GPU。加上 [`--offload-eval`](benchmarks/README.md#scoring-with-cpu-offload) 后，脚本逐层加载权重。以 Factor GPTQ 导出的 7B 模型为例，评测时的显存分配峰值从 15.81 GiB 降至 1.43 GiB，耗时从 14.16 秒增加到 34.39 秒。
 

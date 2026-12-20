@@ -56,6 +56,23 @@ Omit `--low-vram` to keep the model on the GPU. Both modes cache
 intermediate activations on CPU. Use `--dense` to disable the Hessian
 approximation independently of weight placement.
 
+### Limiting the CUDA allocator
+
+If PyTorch reserves more memory than you can spare, use
+`--allocator-limit-mib` to cap the process's CUDA allocator. For example,
+the following command gives PyTorch up to 4 GiB.
+
+```sh
+python examples/compress.py ./Qwen2.5-7B ./calibration.txt --low-vram --allocator-limit-mib 4096 --out runs/qwen7b
+```
+
+The CUDA context and other allocations can take the process above this
+limit. A lower cap can cause an out-of-memory error. On our 7B model,
+3 GiB worked for fixed-length calibration windows. With
+[variable-length inputs](../../docs/results.md#dedicated-gpu-memory-on-windows),
+the 3 GiB run needed the [writeback patch](#optional-writeback-patch).
+By default, the script leaves the allocator unchanged.
+
 ### Optional writeback patch
 
 To reproduce the [combined memory measurements](../../docs/results.md#writeback-optimization),

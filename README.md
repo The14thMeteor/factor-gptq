@@ -75,9 +75,12 @@ With CPU offload, calibration and quantization took 56.18 s for dense
 GPTQ and 38.93 s for Factor GPTQ. Keeping weights on GPU reduced the
 Factor GPTQ time to 32.11 s. Times are medians of three warm runs.
 
-In the offloaded 7B run with Factor GPTQ, PyTorch reserved up to 4,174 MiB
-on the GPU and the process used up to 19.61 GiB of host memory. The CUDA
-context needs additional space. See [timings and memory measurements](docs/results.md#weight-placement).
+On Qwen2.5-7B, Factor GPTQ with CPU offload used up to 19.61 GiB of host memory.
+The GPU also needs space for the allocator cache and the CUDA context.
+In a [separate Windows run](docs/results.md#dedicated-gpu-memory-on-windows),
+the highest sampled dedicated GPU memory use was 9,087 MiB for dense GPTQ
+and 4,837 MiB for Factor GPTQ. An [optional allocator limit](integrations/llmcompressor/README.md#limiting-the-cuda-allocator)
+can reduce the peak further.
 
 For perplexity evaluation, `benchmarks/model.py` loads the entire model
 on the GPU by default. With [`--offload-eval`](benchmarks/README.md#scoring-with-cpu-offload),
