@@ -29,7 +29,8 @@ def dense_oracle(w, h, size, order, damping):
 
 
 @pytest.mark.parametrize(
-    "rank,block,order", [(7, 7, True), (5, 16, False), (None, 9, True)]
+    "rank,block,order",
+    [(7, 7, True), (5, 16, False), (None, 9, True), (None, 16, False)],
 )
 def test_matches_materialized_hessian(rank, block, order):
     rng = torch.Generator().manual_seed(57)

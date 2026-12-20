@@ -83,13 +83,15 @@ def _dense_solve(w, h, block_size, damping, update):
         w[:, :, dead] = 0
         diagonal[dead] = 1
     diagonal.add_(damping * diagonal.mean())
-    lower, info = torch.linalg.cholesky_ex(h)
+    # The reordered Hessian is disposable. Reuse it for all three operations.
+    info = h.new_empty((), dtype=torch.int32)
+    torch.linalg.cholesky_ex(h, out=(h, info))
     if not info:
-        upper, info = torch.linalg.cholesky_ex(
-            torch.cholesky_inverse(lower), upper=True
-        )
+        torch.cholesky_inverse(h, out=h)
+        torch.linalg.cholesky_ex(h, upper=True, out=(h, info))
     if info:
-        upper = torch.eye(len(h), dtype=h.dtype, device=h.device)
+        h.zero_().fill_diagonal_(1)
+    upper = h
     for start in range(0, len(h), block_size):
         end = min(start + block_size, len(h))
         sl = slice(start, end)
@@ -178,7 +180,9 @@ def quantize(
             _, bad = h.solve(w, block_size, damping, update)
             used_rtn = bool(bad[0])
         else:
-            h = h.index_select(0, perm).index_select(1, perm)
+            # Match the column-major layout of PyTorch's Cholesky factors.
+            h = h.index_select(0, perm)
+            h = h.T.index_select(0, perm).T
             used_rtn = _dense_solve(w, h, block_size, damping, update)
         del w, h, update
         codes = codes.index_select(1, perm.argsort()).to(torch.uint8)
