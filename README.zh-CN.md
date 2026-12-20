@@ -2,9 +2,9 @@
 
 [English](README.md) · [算法原理](docs/algorithm.md) · [使用说明](docs/usage.md) · [复现实验](benchmarks/README.md)
 
-Factor GPTQ 将 `torch.nn.Linear` 的权重量化为 INT4。为节省校准时的显存，它对每层的 Hessian 矩阵做 Nyström 低秩近似，同时保留原矩阵的对角元。
+Factor GPTQ 将 `torch.nn.Linear` 的权重量化为 INT4。校准时，它用 Nyström 低秩近似和对角修正来表示 Hessian 矩阵，保留原矩阵的对角元。
 
-Qwen3-4B 的 MLP 下投影层（`down_proj`）有 9,728 个输入特征。用 FP32 保存完整的 Hessian 矩阵，每层需要 361 MiB。使用 Factor GPTQ（`rank=128`）时，每层的校准统计量只占 9.54 MiB。
+以 Qwen2.5-7B 为例，MLP 下投影层（`down_proj`）有 18,944 个输入特征。用 FP32 保存完整的 Hessian 矩阵，每层需要 1,369 MiB。设 `rank=128` 后，每层的校准统计量只占 18.57 MiB。
 
 ## 快速开始
 
@@ -37,29 +37,35 @@ weight = q.dequantize(layer.weight.dtype)
 按[集成说明](integrations/llmcompressor/README.md)安装补丁，准备好本地模型和校准文本，每行一条样本。用 [compress.py](examples/compress.py) 导出 `compressed-tensors` 格式的权重。
 
 ```sh
-python examples/compress.py ./Qwen3-4B ./calibration.txt --low-vram --out runs/qwen
+python examples/compress.py ./Qwen2.5-7B ./calibration.txt --low-vram --out runs/qwen
 ```
 
-`--low-vram` 让暂时用不到的权重留在系统内存中，导出时也无需把权重搬回 GPU。省略这个参数则将整个模型放在 GPU 上。脚本默认对较宽的线性层使用 Factor GPTQ，加 `--dense` 可切换到常规 GPTQ。低秩近似目前只支持单进程校准。
+加上 `--low-vram` 后，脚本按需将权重从系统内存加载到 GPU，最后在 CPU 上导出模型。省略该参数时，全部权重常驻 GPU。脚本默认对较宽的线性层使用 Factor GPTQ，加 `--dense` 可切换到常规 GPTQ。低秩近似目前只支持单进程校准。
 
 ## 基准测试
 
-在 RTX 5090 上用 LLM Compressor 量化 Qwen3-4B-Instruct-2507（W4A16，组大小 128）。参与量化的 252 个线性层中，仅 36 个 `down_proj` 层使用了低秩近似（`rank=128`）。
+在一张 RTX 5090 上用 LLM Compressor 做 W4A16 量化，组大小为 128。仅 MLP 下投影层使用低秩近似（`rank=128`）。下表列出从加载到导出期间，PyTorch 实际分配的显存峰值。
 
-| 转换期间的峰值显存 | 常规 GPTQ | Factor GPTQ |
-| --- | ---: | ---: |
-| 权重常驻 GPU | 9,502.6 MiB | 8,452.5 MiB |
-| 按需加载权重（`--low-vram`） | 1,968.6 MiB | 918.6 MiB |
+| 模型 | 权重加载方式 | 常规 GPTQ | Factor GPTQ |
+| --- | --- | ---: | ---: |
+| Qwen2.5-7B | 按需加载 | 6,752.5 MiB | 2,206.2 MiB |
+| Qwen2.5-7B | 常驻 GPU | 20,879.8 MiB | 16,334.0 MiB |
+| Qwen3-4B-Instruct-2507 | 按需加载 | 1,968.6 MiB | 918.6 MiB |
+| Qwen3-4B-Instruct-2507 | 常驻 GPU | 9,502.6 MiB | 8,452.5 MiB |
 
-同样按需加载权重时，Factor GPTQ 比常规 GPTQ 少用 53% 的峰值显存。表中统计的是 PyTorch 实际分配的显存。在峰值为 918.6 MiB 的这组实验中，PyTorch 最多预留了 2,080 MiB 显存，进程最多占用约 12 GiB 系统内存。详见[耗时和内存统计](docs/results.md)。
+量化 Qwen2.5-7B 时，Factor GPTQ 在两种加载方式下都节省了 **4.44 GiB** 显存。权重常驻 GPU 时，峰值降低了 22%，按需加载时降低了 67%。
 
-[困惑度评测](docs/results.md)以常规 GPTQ 为基准，要求困惑度相对增幅的单侧 95% 置信上限不超过 1%。Qwen3-4B、Qwen2.5-0.5B 和 SmolLM2-1.7B 通过了两组测试，Pythia-160m 两组都未通过。
+按需加载时，常规 GPTQ 的校准和量化耗时为 56.18 秒，Factor GPTQ 为 38.93 秒。让权重常驻 GPU，Factor GPTQ 用时 32.11 秒。耗时均为预热后三次运行的中位数。
+
+用 Factor GPTQ 量化 7B 模型并按需加载权重时，PyTorch 实际分配的显存峰值为 2,206.2 MiB，预留的显存峰值为 4,174 MiB。进程最多占用 19.61 GiB 系统内存。估算所需显存时还要留出 CUDA 上下文等开销。详见[耗时和内存统计](docs/results.md#weight-placement)。
+
+[困惑度评测](docs/results.md#perplexity)以常规 GPTQ 为基准，要求困惑度相对增幅的单侧 95% 置信上限不超过 1%。Qwen2.5-7B、Qwen3-4B、Qwen2.5-0.5B 和 SmolLM2-1.7B 通过了两组测试，Pythia-160m 两组都未通过。
 
 ```sh
 python -m pip install ".[test,bench]"
 python -m pytest -q
 python benchmarks/linear.py --device cpu   # 单层基准测试
-python benchmarks/replay.py                # 用已有数据重算四个模型的结果
-python benchmarks/replay.py --low-vram     # 比较权重常驻 GPU 和按需加载的结果
+python benchmarks/replay.py                # 复算最初四个模型的结果
+python benchmarks/replay.py --low-vram     # 比较五个模型在两种权重加载方式下的结果
 python benchmarks/replay.py --historical   # 五款 GPU 的历史结果（含写回优化）
 ```

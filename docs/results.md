@@ -1,16 +1,42 @@
 # Benchmark results
 
-On an RTX 5090, using Factor GPTQ for the wide MLP projections in
-Qwen3-4B-Instruct-2507 saved about 1,050 MiB during conversion. With
-the whole model on GPU, that was an 11% reduction. With inactive weights
-on CPU, the same saving cut peak allocation by 53%.
+On an RTX 5090, Factor GPTQ reduced peak allocation during conversion
+by 4.44 GiB on Qwen2.5-7B and 1.03 GiB on Qwen3-4B-Instruct-2507.
+The absolute differences were nearly identical with and without CPU
+offload.
 
 ## Weight placement
 
 The [placement experiment](../benchmarks/OFFLOAD.md) compares the same
 two algorithms with and without `--low-vram`. Both use the same W4A16
 recipe, `imatrix_mse` observer and 32 calibration windows. The writeback
-patch is absent.
+patch is absent. Only the MLP output projections use `rank=128`.
+Memory figures are maxima across all conversion runs from loading through
+export. Times are medians of three warm runs unless otherwise noted.
+
+### Qwen2.5-7B
+
+This model has 28 MLP output projections with 18,944 inputs each. The
+other 168 quantized linear layers use dense GPTQ in both runs.
+
+| Method | Peak GPU allocation | Peak GPU reservation | Peak host RSS | Calibration and quantization | Load through export |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [CPU offload](../results/2026-12-20/qwen25-7b-offload.json.gz), dense GPTQ | 6,752.5 MiB | 8,426 MiB | 19.28 GiB | 56.18 s | 67.28 s |
+| CPU offload, Factor GPTQ | 2,206.2 MiB | 4,174 MiB | 19.61 GiB | 38.93 s | 48.75 s |
+| [GPU resident](../results/2026-12-20/qwen25-7b-resident.json.gz), dense GPTQ | 20,879.8 MiB | 23,088 MiB | 15.30 GiB | 52.79 s | 64.47 s |
+| GPU resident, Factor GPTQ | 16,334.0 MiB | 17,828 MiB | 15.32 GiB | 32.11 s | 42.22 s |
+
+With CPU offload, calibration and quantization took 54.09–57.98 s for
+dense GPTQ and 38.61–39.86 s for Factor GPTQ. The median fell by 30.7%.
+With weights on GPU, the corresponding ranges were 49.91–53.98 s and
+31.88–36.56 s. The separate scoring process used 15.81 GiB of GPU memory.
+
+For Factor GPTQ alone, offload saved another 13.80 GiB of GPU allocation,
+increased peak host RSS by 4.29 GiB and added 6.82 s to the median
+calibration and quantization time. We tested the two placements at
+different times without controlling clock speeds.
+
+### Qwen3-4B-Instruct-2507
 
 | Qwen3-4B-Instruct-2507 | Peak GPU allocation | Peak GPU reservation | Peak host RSS | Calibration and quantization |
 | --- | ---: | ---: | ---: | ---: |
@@ -30,14 +56,15 @@ The 918.6 MiB figure alone cannot predict the minimum GPU size. Host RSS
 is the peak resident memory of the conversion process. The test machine
 had a Ryzen 9 9950X3D and 64 GiB of RAM.
 
-The table gives medians of three warm runs. With Factor GPTQ, calibration
-and quantization took 29.73–34.13 s with GPU-resident weights and
-27.99–31.62 s with offload. The ranges overlap. Including loading and
-saving, the corresponding medians were 36.64 s and 34.39 s. Each placement
-used separate caches and ran at a different time.
+With Factor GPTQ, calibration and quantization took 29.73–34.13 s with
+GPU-resident weights and 27.99–31.62 s with offload. The ranges overlap.
+Including loading and saving, the corresponding medians were 36.64 s
+and 34.39 s. Each placement used separate caches and ran at a different time.
 
-The GPU peaks cover loading through export. Scoring reloaded the entire
-model on GPU in a separate process, where it used about 9.1 GiB.
+Scoring reloaded the entire model on GPU in a separate process and used
+about 9.1 GiB.
+
+### Smaller models
 
 The other three models ran once per method and placement. The table
 shows peak allocated GPU memory during conversion.
@@ -48,12 +75,21 @@ shows peak allocated GPU memory during conversion.
 | SmolLM2-1.7B | [4,519.6 MiB](../results/2026-12-20/smol-resident.json.gz) | 3,800.9 MiB | [1,383.4 MiB](../results/2026-12-20/smol-offload.json.gz) | 664.7 MiB |
 | Pythia-160m | [511.2 MiB](../results/2026-12-20/pythia-resident.json.gz) | 386.0 MiB | [209.2 MiB](../results/2026-12-20/pythia-offload.json.gz) | 107.9 MiB |
 
-For each method, weight placement left the exported tensors, model
-configuration and per-article loss sums unchanged. Dense GPTQ and
-Factor GPTQ produce different weights. The [perplexity comparison](#perplexity)
-measures that difference.
+Across all five models, changing weight placement left the exported tensors,
+model configuration and per-article loss sums unchanged for each method.
+The [SHA-256 hashes of the complete weight files](../results/2026-12-20/checkpoint-files.json)
+matched for all ten pairs before local deduplication. Dense GPTQ and Factor
+GPTQ produce different weights. We compare their [perplexity](#perplexity) below.
 
-### Memory limits on Qwen3-4B
+### Allocator limits
+
+On Qwen2.5-7B, we [capped PyTorch's allocator at 4 GiB](../results/2026-12-20/qwen25-7b-controls.json)
+with CPU offload and no writeback patch. Dense GPTQ ran out of memory.
+Factor GPTQ reserved 3,134 MiB and reproduced the unrestricted export.
+Each method ran once on the RTX 5090. The cap excludes allocations
+outside PyTorch, so this does not establish a minimum GPU capacity.
+
+#### Qwen3-4B
 
 Starting Factor GPTQ on CPU with the ordinary sequential pipeline still
 used 1,653.8 MiB during quantization and 1,886.9 MiB during export. In
@@ -109,6 +145,7 @@ paired bootstrap samples of articles.
 
 | Model | Official ratio | Upper bound | Reserved ratio | Upper bound | Result |
 | --- | ---: | ---: | ---: | ---: | --- |
+| Qwen2.5-7B | 0.99335 | 0.99683 | 0.98833 | 0.99134 | Pass |
 | Qwen3-4B-Instruct-2507 | 0.98894 | 0.99441 | 0.99146 | 0.99534 | Pass |
 | Qwen2.5-0.5B | 0.99516 | 1.00070 | 0.99685 | 1.00016 | Pass |
 | SmolLM2-1.7B | 0.98638 | 0.99158 | 0.98509 | 0.98891 | Pass |
@@ -131,7 +168,7 @@ methods have separate compiler caches and alternate execution order.
 
 Factor GPTQ was faster in two of three warm runs, with an 11.3% lower
 median. We did not control GPU clocks or background activity.
-The other models had only one cold run per method.
+The other three models in the original study ran once per method, cold.
 
 ## Writeback optimization
 
@@ -157,13 +194,19 @@ with `--low-vram`. Peak allocation fell from 1,968.6 to 1,778.4 MiB for
 dense GPTQ and from 918.6 to 781.5 MiB for Factor GPTQ. The allocator
 reserved up to 2,992 and 1,734 MiB, respectively. For each method, the
 exported tensors and configuration matched the run without writeback.
+
+In [two Qwen2.5-7B conversions](../results/2026-12-20/qwen25-7b-controls.json)
+with CPU offload, writeback reduced peak allocation to 6,234.5 MiB
+for dense GPTQ and 1,654.8 MiB for Factor GPTQ. The allocator reserved
+6,574 and 3,692 MiB, respectively. Each method ran once and matched
+its original export.
 See the [patch instructions](../integrations/llmcompressor/README.md#optional-writeback-patch).
 
 ## Reproducibility checks
 
-On all four models, tensor hashes and per-article loss sums matched the
-earlier Windows runs for each method. No conversion fell back to
-round-to-nearest.
+The original four models reproduced the earlier Windows runs for
+each method. The Qwen2.5-7B runs use the same protocol with the wider
+projection cutoff. No conversion in the table fell back to round-to-nearest.
 
 | Experiment | Calibration forwards | Propagation forwards | Scoring forwards | Tokens scored |
 | --- | ---: | ---: | ---: | ---: |
@@ -172,7 +215,11 @@ round-to-nearest.
 | GPU-resident repeat, 14 conversions and 8 reloads | 13,504 | 13,504 | 960 | 588,864 |
 | CPU offload, 14 conversions and 8 reloads | 13,952 | 13,952 | 960 | 588,864 |
 | Two writeback checks with CPU offload | 2,432 | 2,432 | 0 | 0 |
+| Qwen2.5-7B on GPU, 8 conversions and 2 reloads | 7,424 | 7,424 | 240 | 147,216 |
+| Qwen2.5-7B with CPU offload, 8 conversions and 2 reloads | 7,680 | 7,680 | 240 | 147,216 |
+| Two Qwen2.5-7B writeback checks with CPU offload | 1,920 | 1,920 | 0 | 0 |
 
+The table excludes the allocator tests and the example below.
 Calibration and propagation count subgraph calls. With CPU offload, the
 separate output head adds 32 calls of each kind per conversion. Scoring
 counts full model calls. No run used backpropagation or Hessian-vector products.

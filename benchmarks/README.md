@@ -16,8 +16,10 @@ python benchmarks/replay.py --historical
 ```
 
 The default command reads the [four model reports and writeback checks](../results/2026-12-19).
-`--low-vram` compares [GPU and CPU weight placement](OFFLOAD.md) for each
-method and checks the tensor hashes, model configurations and loss sums.
+`--low-vram` compares [GPU and CPU weight placement](OFFLOAD.md) for both
+methods on five models. It compares the recorded SHA-256 hashes of the
+weight files, tensor hashes, model configurations and per-article losses.
+For the original four models, it also checks against the earlier reports.
 `--historical` reads the [earlier four-model and five-GPU runs](data/historical.json.gz).
 
 Each line gives the perplexity ratio to dense GPTQ and its one-sided
@@ -111,6 +113,21 @@ by the CUDA allocator and peak process resident memory on the host.
 Scoring still loads the full model onto the GPU in a separate process.
 For conversion alone, use [compress.py](../integrations/llmcompressor/README.md)
 with `--low-vram`.
+
+The [allocator tests](../docs/results.md#allocator-limits) used
+fresh processes. To set a 4 GiB limit in a conversion process, run this
+before loading the model.
+
+```python
+import torch
+
+total = torch.cuda.get_device_properties(0).total_memory
+torch.cuda.set_per_process_memory_fraction(4 * 1024**3 / total, 0)
+```
+
+This limits PyTorch's allocator. Other GPU allocations, including the
+CUDA context, can take additional memory. Set `PYTORCH_ALLOC_CONF` before
+starting Python only for the runs that specify it.
 
 ### Inputs and methods
 

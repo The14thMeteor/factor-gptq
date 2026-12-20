@@ -6,8 +6,8 @@ Factor GPTQ quantizes `torch.nn.Linear` weights to INT4. To save memory
 during calibration, it combines a low-rank Nyström approximation of the
 layer Hessian with a correction that preserves its diagonal.
 
-Each `down_proj` layer in Qwen3-4B has 9,728 input features. With `rank=128`,
-the FP32 calibration statistics take 9.54 MiB per layer, down from 361 MiB
+Each `down_proj` layer in Qwen2.5-7B has 18,944 input features. With `rank=128`,
+the FP32 calibration statistics take 18.57 MiB per layer, down from 1,369 MiB
 for the full Hessian.
 
 ## Quick start
@@ -46,7 +46,7 @@ pass a local checkpoint and a text file with one calibration example per
 line to [compress.py](examples/compress.py).
 
 ```sh
-python examples/compress.py ./Qwen3-4B ./calibration.txt --low-vram --out runs/qwen
+python examples/compress.py ./Qwen2.5-7B ./calibration.txt --low-vram --out runs/qwen
 ```
 
 `--low-vram` keeps inactive weights in system memory and exports the
@@ -56,30 +56,39 @@ process. Add `--dense` for LLM Compressor's default GPTQ.
 
 ## Benchmarks
 
-We quantized Qwen3-4B-Instruct-2507 with LLM Compressor on an RTX 5090
-(W4A16, group size 128). Of the 252 linear layers quantized, only the 36
-`down_proj` layers used the approximation (`rank=128`).
+We used LLM Compressor on one RTX 5090 with W4A16 and a group size of 128.
+Only the MLP output projections used the approximation (`rank=128`).
+The table shows peak GPU memory allocated by PyTorch from loading through
+export.
 
-| Peak GPU memory during conversion | Dense GPTQ | Factor GPTQ |
-| --- | ---: | ---: |
-| Weights on GPU | 9,502.6 MiB | 8,452.5 MiB |
-| CPU offload (`--low-vram`) | 1,968.6 MiB | 918.6 MiB |
+| Model | Weight placement | Dense GPTQ | Factor GPTQ |
+| --- | --- | ---: | ---: |
+| Qwen2.5-7B | CPU offload | 6,752.5 MiB | 2,206.2 MiB |
+| Qwen2.5-7B | GPU resident | 20,879.8 MiB | 16,334.0 MiB |
+| Qwen3-4B-Instruct-2507 | CPU offload | 1,968.6 MiB | 918.6 MiB |
+| Qwen3-4B-Instruct-2507 | GPU resident | 9,502.6 MiB | 8,452.5 MiB |
 
-With CPU offload, Factor GPTQ used 53% less peak GPU memory than dense
-GPTQ. The table shows memory allocated by PyTorch. For the 918.6 MiB
-run, the allocator reserved up to 2,080 MiB and the process used about
-12 GiB of host memory. See [timings and memory measurements](docs/results.md).
+On Qwen2.5-7B, Factor GPTQ saved **4.44 GiB** in both modes. That reduced
+peak allocation by 22% with weights on GPU and by 67% with CPU offload.
 
-The [perplexity test](docs/results.md) requires the one-sided 95% upper
+With CPU offload, calibration and quantization took 56.18 s for dense
+GPTQ and 38.93 s for Factor GPTQ. Keeping weights on GPU reduced the
+Factor GPTQ time to 32.11 s. Times are medians of three warm runs.
+
+In the offloaded 7B run with Factor GPTQ, PyTorch reserved up to 4,174 MiB
+on the GPU and the process used up to 19.61 GiB of host memory. The CUDA
+context needs additional space. See [timings and memory measurements](docs/results.md#weight-placement).
+
+The [perplexity test](docs/results.md#perplexity) requires the one-sided 95% upper
 confidence bound on the relative increase over dense GPTQ to stay at or
-below 1%. Qwen3-4B, Qwen2.5-0.5B and SmolLM2-1.7B passed on both
+below 1%. Qwen2.5-7B, Qwen3-4B, Qwen2.5-0.5B and SmolLM2-1.7B passed on both
 evaluation sets. Pythia-160m failed on both.
 
 ```sh
 python -m pip install ".[test,bench]"
 python -m pytest -q
 python benchmarks/linear.py --device cpu   # Benchmark one layer
-python benchmarks/replay.py                # Recompute results for all four models
-python benchmarks/replay.py --low-vram     # Compare GPU placement with CPU offload
+python benchmarks/replay.py                # Recompute the original four-model results
+python benchmarks/replay.py --low-vram     # Compare weight placement on five models
 python benchmarks/replay.py --historical   # Earlier five-GPU runs with writeback optimization
 ```

@@ -29,6 +29,11 @@ the same inputs with an updated driver. The [reports](../results/2026-12-20)
 record the driver hashes and include separate writeback checks.
 Both experiments reuse known evaluation windows to check reproducibility.
 
+We added [Qwen2.5-7B](https://huggingface.co/Qwen/Qwen2.5-7B/tree/d149729398750b98c0af14eb82c78cfe92750796)
+in `f63a5b1` to measure memory at a larger input width. Its tokenizer
+files match those of Qwen2.5-0.5B. Both models used the same 152 verified
+token windows. The 7B comparisons use the original perplexity criterion.
+
 The [historical archive](../benchmarks/data/historical.json.gz) covers
 four models and five GPUs. It preserves per-article loss sums, timing and
 memory measurements for each run, and SHA-256 hashes of the original

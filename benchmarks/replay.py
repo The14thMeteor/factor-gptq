@@ -124,22 +124,35 @@ def replay(path):
 
 
 def compare_placements(results):
-    for model in ORIGINAL_MODELS:
+    files = load_report(results / "checkpoint-files.json")["models"]
+    for model in MODELS:
         resident = replay(results / f"{model}-resident.json.gz")
         offload = replay(results / f"{model}-offload.json.gz")
-        original = load_report(results.parent / "2026-12-19" / f"{model}.json.gz")
-        if resident["protocol"]["low_vram"] or not offload["protocol"]["low_vram"]:
+        reference = resident["protocol"]
+        if reference["model"] != model:
+            raise ValueError(f"Expected {model} report")
+        if reference["low_vram"] or not offload["protocol"]["low_vram"]:
             raise ValueError("Unexpected placement")
-        for report in (resident, offload):
+        comparisons = [offload]
+        if model in ORIGINAL_MODELS:
+            path = results.parent / "2026-12-19" / f"{model}.json.gz"
+            comparisons.append(load_report(path))
+        for report in comparisons:
             for key in ("model", "inputs", "methods", "warm_runs"):
-                if report["protocol"][key] != original["protocol"][key]:
+                if report["protocol"][key] != reference[key]:
                     raise ValueError(f"{model} changed protocol field {key}")
-            for method, score in report["scores"].items():
+            for method in reference["methods"]:
+                score = report["scores"][method]
                 for key in ("tensors", "sums"):
-                    if score[key] != original["scores"][method][key]:
+                    if score[key] != resident["scores"][method][key]:
                         raise ValueError(f"{model}/{method} {key} differ")
-        for method in ("dense", "wide"):
+        for method in reference["methods"]:
             left, right = (r["conversions"][method][0] for r in (resident, offload))
+            file = files[model][method]
+            if file["resident"] != file["offload"] or not (
+                left["weight_bytes"] == file["bytes"] == right["weight_bytes"]
+            ):
+                raise ValueError(f"{model}/{method} checkpoint hash or size differs")
             for key in (
                 "config_sha256",
                 "code",
@@ -160,7 +173,7 @@ def compare_placements(results):
 def controls(path, reference):
     checks = load_report(path)
     ref = load_report(reference)
-    print("\nQwen3-4B compatibility checks | peak allocated (MiB)")
+    print(f"\n{checks['model']} compatibility checks | peak allocated (MiB)")
     for label, row in checks["conversions"].items():
         method = row["method"]
         original = ref["conversions"][method][0]
@@ -171,6 +184,8 @@ def controls(path, reference):
             raise ValueError(f"{label} export differs from the {method} run")
         peak = max(p["peak_bytes"] for p in row["phases"].values()) / 2**20
         print(f"{label:14} {peak:7.1f} MiB    matches {method}")
+    for label in checks.get("out_of_memory", {}):
+        print(f"{label:14} out of memory")
 
 
 if __name__ == "__main__":
@@ -196,6 +211,9 @@ if __name__ == "__main__":
         results = DATA.parents[1] / "results" / "2026-12-20"
         compare_placements(results)
         controls(results / "writeback.json", results / "qwen3-offload.json.gz")
+        controls(
+            results / "qwen25-7b-controls.json", results / "qwen25-7b-offload.json.gz"
+        )
     else:
         results = DATA.parents[1] / "results" / "2026-12-19"
         for path in args.report or [results / f"{m}.json.gz" for m in ORIGINAL_MODELS]:

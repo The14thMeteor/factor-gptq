@@ -22,7 +22,7 @@ format is unchanged.
 With the approximation disabled, Qwen3-4B exports matched upstream tensor
 for tensor, both with and without the writeback patch. With it enabled,
 rounding decisions can change the activations used to calibrate later
-layers. Three of the four [models tested](../../docs/results.md) met the
+layers. Four of the five [models tested](../../docs/results.md#perplexity) met the
 perplexity criterion on both evaluation sets. Pythia-160m missed it on both.
 
 A two-process Gloo test confirmed that the modifier rejects distributed

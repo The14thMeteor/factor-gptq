@@ -1,0 +1,67 @@
+{
+  "file": "model.safetensors",
+  "algorithm": "SHA-256",
+  "notes": "Hash of the entire file after all reloads, before deduplication. All 20 checkpoints here used a single shard.",
+  "models": {
+    "qwen25-7b": {
+      "dense": {
+        "bytes": 5545344064,
+        "offload": "7b387fd6a7cce06c7207aab1e11a156467e9d3eae54d2b21f3649ba3767be00b",
+        "resident": "7b387fd6a7cce06c7207aab1e11a156467e9d3eae54d2b21f3649ba3767be00b"
+      },
+      "wide": {
+        "bytes": 5545344064,
+        "offload": "040d0d9b2afa36f5d9344598b55a4fc59f7961774d27aac26cc3b7705f638208",
+        "resident": "040d0d9b2afa36f5d9344598b55a4fc59f7961774d27aac26cc3b7705f638208"
+      }
+    },
+    "qwen3": {
+      "dense": {
+        "bytes": 2651839568,
+        "offload": "ec8387e1379e5e71855d648e7a55a7370e913765ca8f7d5481aa1bda5b931b33",
+        "resident": "ec8387e1379e5e71855d648e7a55a7370e913765ca8f7d5481aa1bda5b931b33"
+      },
+      "wide": {
+        "bytes": 2651839568,
+        "offload": "86989ca832e8658f7de310664e119023721628aee6d2638b99f31e98da65ff79",
+        "resident": "86989ca832e8658f7de310664e119023721628aee6d2638b99f31e98da65ff79"
+      }
+    },
+    "qwen25": {
+      "dense": {
+        "bytes": 456988896,
+        "offload": "20e6ca9726220fd18cc06c727a21713401b0269399c515b3ba3c2a286e2adb80",
+        "resident": "20e6ca9726220fd18cc06c727a21713401b0269399c515b3ba3c2a286e2adb80"
+      },
+      "wide": {
+        "bytes": 456988896,
+        "offload": "98a311088c37b3987d7acfaeeb3061dc34792ccbc1afc448db9bf9d0c292e602",
+        "resident": "98a311088c37b3987d7acfaeeb3061dc34792ccbc1afc448db9bf9d0c292e602"
+      }
+    },
+    "smol": {
+      "dense": {
+        "bytes": 1032064952,
+        "offload": "9ae7b4a564b5a6e7eaa741f4c7d5bf07bcaffe70cd95ca3ce1fd997bb157fdc8",
+        "resident": "9ae7b4a564b5a6e7eaa741f4c7d5bf07bcaffe70cd95ca3ce1fd997bb157fdc8"
+      },
+      "wide": {
+        "bytes": 1032064952,
+        "offload": "4e950f63a0685febe8fe94088778c550f87e38675634633274bd69881239002e",
+        "resident": "4e950f63a0685febe8fe94088778c550f87e38675634633274bd69881239002e"
+      }
+    },
+    "pythia": {
+      "dense": {
+        "bytes": 198599984,
+        "offload": "b7ce933fd82558c826858e6bbe800743f6686bb334e4073722ba00a79e81cf83",
+        "resident": "b7ce933fd82558c826858e6bbe800743f6686bb334e4073722ba00a79e81cf83"
+      },
+      "wide": {
+        "bytes": 198599984,
+        "offload": "53a247de3c6dcf5cb4fa70cbdbec6b419734278254066e17b91caec01da66bb7",
+        "resident": "53a247de3c6dcf5cb4fa70cbdbec6b419734278254066e17b91caec01da66bb7"
+      }
+    }
+  }
+}
