@@ -69,7 +69,10 @@ def replay(path):
     placement = "CPU offload" if protocol.get("low_vram") else "GPU resident"
     print(f"\n{name} | {placement} | warm calibration and quantization, peak memory")
     for method, rows in report["conversions"].items():
-        expected = report["scores"][method]["tensors"]
+        scored = report["scores"][method]
+        expected = scored["tensors"]
+        if scored.get("offload_eval", False) != protocol.get("offload_eval", False):
+            raise ValueError("Score placement differs from protocol")
         if len(rows) != 1 + protocol["warm_runs"]:
             raise ValueError("Missing visits")
         if any(
@@ -109,6 +112,11 @@ def replay(path):
         time = f"{median(seconds):.3f} s" if seconds else "cold only"
         layers = f"{rows[0]['factored']}/{rows[0]['packed']} factored"
         print(f"{method:8} {time:>10}   {memory}   {layers}")
+        if scored.get("offload_eval"):
+            print(
+                f"  Scoring with CPU offload: {scored['peak_bytes'] / 2**20:.1f} MiB "
+                f"allocated, {scored['seconds']:.1f} s"
+            )
     print("PPL ratio [one-sided 95% upper], official then reserved")
     for method, scored in report["scores"].items():
         if method != "dense":

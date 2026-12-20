@@ -110,9 +110,30 @@ python benchmarks/replay.py runs/qwen3-offload/report.json
 
 The conversion report separates peak allocated GPU memory, memory reserved
 by the CUDA allocator and peak process resident memory on the host.
-Scoring still loads the full model onto the GPU in a separate process.
+Scoring loads the full model onto the GPU in a separate process by default.
 For conversion alone, use [compress.py](../integrations/llmcompressor/README.md)
 with `--low-vram`.
+
+### Scoring with CPU offload
+
+Add `--offload-eval` to keep weights in host memory between modules
+during scoring. This reduces GPU memory at the cost of transferring
+weights for each article. The flag is independent of `--low-vram`.
+The benchmark still needs enough GPU memory to convert the dense baseline.
+
+```sh
+python benchmarks/model.py qwen25-7b --download --low-vram --offload-eval --out runs/qwen7b-offload-eval
+```
+
+To check this option, rescore each of the ten original CPU-offloaded
+exports in a fresh process on the same RTX 5090. Use the original
+`inputs.json` and `cold.json` files and a 4 GiB allocator limit. Keep
+the default attention implementation, BF16, one article per forward
+and the original order. Require identical per-token losses, article
+sums and perplexity bounds for the same checkpoint. Record failures.
+Report scoring time and memory separately from conversion.
+
+### Allocator limits
 
 The [allocator tests](../docs/results.md#allocator-limits) used
 fresh processes. To set a 4 GiB limit in a conversion process, run this

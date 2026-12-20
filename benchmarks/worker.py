@@ -209,7 +209,7 @@ def convert(name, source, method, train, output, *, low_vram=False):
 
 
 @torch.inference_mode()
-def score(name, folder, panels):
+def score(name, folder, panels, *, offload=False):
     checkpoint = folder / "export"
     ref = json.loads((folder / "cold.json").read_bytes())
     if fingerprint(checkpoint)[0] != ref["tensors"]:
@@ -221,8 +221,9 @@ def score(name, folder, panels):
         if config.quantization_config["ignore"] == ["embed_out"]:
             config.quantization_config["ignore"] = ["lm_head"]
         opts["config"] = config
+    device = "cpu" if offload else "cuda:0"
     model, info = AutoModelForCausalLM.from_pretrained(
-        checkpoint, device_map={"": "cuda:0"}, output_loading_info=True, **opts
+        checkpoint, device_map={"": device}, output_loading_info=True, **opts
     )
     if any(
         info.get(k)
@@ -231,6 +232,10 @@ def score(name, folder, panels):
         raise ValueError(f"Incomplete reload: {info}")
     if type(model.hf_quantizer).__name__ != "CompressedTensorsHfQuantizer":
         raise ValueError("Expected compressed-tensors reload")
+    if offload:
+        from compressed_tensors.offload import set_onload_device
+
+        set_onload_device(model, "cuda:0")
     model.eval()
     sums, raw = {}, {}
     start = time.perf_counter()
@@ -251,10 +256,13 @@ def score(name, folder, panels):
         json.dump(raw, f, allow_nan=False)
     return dict(
         tensors=ref["tensors"],
+        offload_eval=offload,
         sums=sums,
         forwards=sum(map(len, raw.values())),
         seconds=elapsed,
         peak_bytes=torch.cuda.max_memory_allocated(),
+        reserved_bytes=torch.cuda.max_memory_reserved(),
+        host_peak_bytes=peak_rss_bytes(),
     )
 
 
@@ -265,10 +273,12 @@ if __name__ == "__main__":
     torch.set_float32_matmul_precision("highest")
     torch.backends.cudnn.allow_tf32 = False
     panels = json.loads((Path(root) / "inputs.json").read_bytes())
+    protocol = json.loads((Path(root) / "protocol.json").read_bytes())
     if visit == "score":
-        result = score(name, folder, panels)
+        result = score(
+            name, folder, panels, offload=protocol.get("offload_eval", False)
+        )
     else:
-        protocol = json.loads((Path(root) / "protocol.json").read_bytes())
         destination = (
             nullcontext(folder / "export")
             if visit == "cold"

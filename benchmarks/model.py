@@ -65,7 +65,10 @@ def main():
         "--all-layers", action="store_true", help="add the all-layer ablation"
     )
     parser.add_argument(
-        "--low-vram", action="store_true", help="keep inactive weights on CPU"
+        "--low-vram", action="store_true", help="offload weights during conversion"
+    )
+    parser.add_argument(
+        "--offload-eval", action="store_true", help="offload weights during scoring"
     )
     args = parser.parse_args()
     if args.warm_runs < 0:
@@ -97,6 +100,7 @@ def main():
         methods=methods,
         warm_runs=args.warm_runs,
         low_vram=args.low_vram,
+        offload_eval=args.offload_eval,
     )
     (root / "protocol.json").write_text(json.dumps(record, indent=2))
     conversions = {m: [] for m in methods}
