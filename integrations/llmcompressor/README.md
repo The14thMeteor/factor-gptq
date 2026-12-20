@@ -2,8 +2,8 @@
 
 The patch adds Factor GPTQ to `GPTQModifier`. Dense GPTQ remains the
 default. LLM Compressor handles calibration, weight observers, rounding
-kernels and `compressed-tensors` export. The patched checkout runs without
-the `factor-gptq` package.
+kernels and `compressed-tensors` export. The patch is self-contained.
+The example and benchmarks below also use the local `factor-gptq` package.
 
 ## Installation
 
@@ -31,20 +31,32 @@ Python 3.12 environment and a CUDA build of PyTorch 2.12.1. Set
 On Windows, also run `python -m pip install triton-windows==3.7.1.post27`.
 
 ```sh
-python -m pip install -c integrations/llmcompressor/constraints.txt -e ../llm-compressor pytest pytest-mock pytest-rerunfailures
+python -m pip install -c integrations/llmcompressor/constraints.txt -e . -e ../llm-compressor pytest pytest-mock pytest-rerunfailures
 ```
 
 ## Quantize a model
 
 [compress.py](../../examples/compress.py) reads a local checkpoint and a
 UTF-8 file with one calibration example per line. It uses up to 32 nonempty
-lines, truncating each to 256 tokens. Both commands require a BF16-capable
-CUDA GPU and a new output directory.
+lines, truncating each to 256 tokens. Use a BF16-capable CUDA GPU and a
+new output directory for each run.
 
 ```sh
-python examples/compress.py ./Qwen3-4B ./calibration.txt --out runs/qwen-wide
-python examples/compress.py ./Qwen3-4B ./calibration.txt --dense --out runs/qwen-dense
+python examples/compress.py ./Qwen3-4B ./calibration.txt --low-vram --out runs/qwen-wide
+python examples/compress.py ./Qwen3-4B ./calibration.txt --low-vram --dense --out runs/qwen-dense
 ```
+
+`--low-vram` keeps inactive weights in CPU memory. LLM Compressor stages
+the next subgraph in pinned memory and runs it on CUDA. The
+[export helper](../../src/factor_gptq/llmcompressor.py) separates the
+output head from the last decoder block when possible, then removes the
+offload hooks so embedding comparison and saving run on CPU.
+
+Omit `--low-vram` to keep the model on the GPU. Both modes cache
+intermediate activations on CPU. Use `--dense` to disable the Hessian
+approximation independently of weight placement.
+
+## Recipe options
 
 For an existing `oneshot` call, pass the following modifier as `recipe`.
 

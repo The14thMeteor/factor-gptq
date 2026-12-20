@@ -18,6 +18,9 @@ def main():
     )
     p.add_argument("--rank", type=int, default=128)
     p.add_argument("--dense", action="store_true", help="use dense GPTQ as a control")
+    p.add_argument(
+        "--low-vram", action="store_true", help="keep inactive weights on CPU"
+    )
     args = p.parse_args()
     if args.out.exists():
         p.error("--out must be a new directory")
@@ -26,7 +29,7 @@ def main():
 
     os.environ.setdefault("USE_HUB_KERNELS", "NO")
     import torch
-    from llmcompressor import oneshot
+    from factor_gptq.llmcompressor import quantize_model
     from llmcompressor.modifiers.gptq import GPTQModifier
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
@@ -54,16 +57,14 @@ def main():
     if not samples:
         p.error("provide at least one nonempty line")
     torch.manual_seed(20261127)
-    model = (
-        AutoModelForCausalLM.from_pretrained(
-            args.model,
-            local_files_only=True,
-            dtype=torch.bfloat16,
-            attn_implementation="sdpa",
-        )
-        .to("cuda")
-        .eval()
-    )
+    model = AutoModelForCausalLM.from_pretrained(
+        args.model,
+        local_files_only=True,
+        dtype=torch.bfloat16,
+        attn_implementation="sdpa",
+    ).eval()
+    if not args.low_vram:
+        model.to("cuda")
     head = model.get_output_embeddings()
     names = {module: name for name, module in model.named_modules()}
     if head not in names:
@@ -84,20 +85,8 @@ def main():
     modifier = GPTQModifier(
         targets="Linear", ignore=[names[head]], scheme="W4A16", **options
     )
-    oneshot(
-        model=model,
-        processor=tokenizer,
-        recipe=modifier,
-        dataset=torch.utils.data.DataLoader(samples, batch_size=None),
-        pipeline="sequential",
-        num_calibration_samples=len(samples),
-        max_seq_length=256,
-        shuffle_calibration_samples=False,
-        sequential_targets_per_subgraph=1,
-        sequential_offload_device="cpu",
-        save_compressed=True,
-        output_dir=str(args.out),
-    )
+    loader = torch.utils.data.DataLoader(samples, batch_size=None)
+    quantize_model(model, tokenizer, modifier, loader, args.out, low_vram=args.low_vram)
 
 
 if __name__ == "__main__":

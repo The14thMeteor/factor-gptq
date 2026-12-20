@@ -64,6 +64,9 @@ def main():
     parser.add_argument(
         "--all-layers", action="store_true", help="add the all-layer ablation"
     )
+    parser.add_argument(
+        "--low-vram", action="store_true", help="keep inactive weights on CPU"
+    )
     args = parser.parse_args()
     if args.warm_runs < 0:
         parser.error("--warm-runs must be nonnegative")
@@ -83,6 +86,9 @@ def main():
         for n in ("worker.py", "model.py", "inputs.py", "metrics.py", "PROTOCOL.md")
     ]
     protocol += [DATA / "windows.json.gz", DATA / "models.json"]
+    protocol.append(HERE.parent / "src" / "factor_gptq" / "llmcompressor.py")
+    if args.low_vram:
+        protocol.append(HERE / "OFFLOAD.md")
     record = dict(
         model=args.model,
         system=platform.system(),
@@ -91,6 +97,7 @@ def main():
         files={f.name: digest(f) for f in protocol},
         methods=methods,
         warm_runs=args.warm_runs,
+        low_vram=args.low_vram,
     )
     (root / "protocol.json").write_text(json.dumps(record, indent=2))
     conversions = {m: [] for m in methods}
@@ -100,8 +107,13 @@ def main():
         for m in methods if i % 2 == 0 else reversed(methods):
             visit = f"warm-{i}" if i else "cold"
             row = run_worker(root, args.model, source, m, visit)
-            if i and row["tensors"] != conversions[m][0]["tensors"]:
-                raise RuntimeError(f"{m} tensor hashes changed between visits")
+            if row["driver_sha256"] != record["files"]["llmcompressor.py"]:
+                raise RuntimeError("Installed factor-gptq differs from this checkout")
+            if i and any(
+                row[key] != conversions[m][0][key]
+                for key in ("tensors", "config_sha256")
+            ):
+                raise RuntimeError(f"{m} tensors or config changed between runs")
             conversions[m].append(row)
             print(
                 f"  {row['phases']['quantize']['seconds']:.3f} s, "
@@ -117,6 +129,11 @@ def main():
             warm_median_s=statistics.median(warm) if warm else None,
             peak_mib=max(p["peak_bytes"] for r in rows for p in r["phases"].values())
             / 2**20,
+            reserved_mib=max(
+                p["reserved_bytes"] for r in rows for p in r["phases"].values()
+            )
+            / 2**20,
+            host_peak_mib=max(r["host_peak_bytes"] for r in rows) / 2**20,
         )
         if m != "dense":
             summary[m]["quality"] = compare(scores["dense"]["sums"], scores[m]["sums"])

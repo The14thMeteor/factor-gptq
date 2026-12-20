@@ -19,6 +19,7 @@ import torch
 from safetensors import safe_open
 from transformers import AutoConfig, AutoModelForCausalLM, AutoTokenizer
 
+from factor_gptq.llmcompressor import quantize_model
 from inputs import MODELS, digest
 
 SEED = 20261127
@@ -47,8 +48,19 @@ def fingerprint(folder):
     return hashlib.sha256(raw).hexdigest(), packed
 
 
-def convert(name, source, method, train, output):
-    from llmcompressor import oneshot
+def peak_rss_bytes():
+    """Process high-water mark including the host copies of offloaded weights."""
+    if sys.platform == "win32":
+        import psutil
+
+        return psutil.Process().memory_info().peak_wset
+    import resource
+
+    size = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return size if sys.platform == "darwin" else size * 1024
+
+
+def convert(name, source, method, train, output, *, low_vram=False):
     from llmcompressor.modifiers.gptq import GPTQModifier, base
     from llmcompressor.modifiers.utils.hooks import HooksMixin
     from llmcompressor.observers.imatrix import IMatrixMSEObserver
@@ -83,7 +95,9 @@ def convert(name, source, method, train, output):
     start = time.perf_counter()
     torch.cuda.reset_peak_memory_stats()
     tokenizer = AutoTokenizer.from_pretrained(source, local_files_only=True)
-    model = AutoModelForCausalLM.from_pretrained(source, **LOAD).to("cuda").eval()
+    model = AutoModelForCausalLM.from_pretrained(source, **LOAD).eval()
+    if not low_vram:
+        model.to("cuda")
     names = {m: n for n, m in model.named_modules()}
     layers = {
         n
@@ -101,7 +115,9 @@ def convert(name, source, method, train, output):
         torch.cuda.synchronize()
         now = time.perf_counter()
         phases[label] = dict(
-            seconds=now - start, peak_bytes=torch.cuda.max_memory_allocated()
+            seconds=now - start,
+            peak_bytes=torch.cuda.max_memory_allocated(),
+            reserved_bytes=torch.cuda.max_memory_reserved(),
         )
         torch.cuda.reset_peak_memory_stats()
         start = now
@@ -148,21 +164,9 @@ def convert(name, source, method, train, output):
         patch.object(Subgraph, "forward", counted),
         patch.object(GPTQModifier, "on_finalize", finish),
     ):
-        oneshot(
-            model=model,
-            processor=tokenizer,
-            recipe=recipe,
-            dataset=loader,
-            pipeline="sequential",
-            max_seq_length=256,
-            num_calibration_samples=len(train),
-            shuffle_calibration_samples=False,
-            sequential_targets_per_subgraph=1,
-            sequential_offload_device="cpu",
-            save_compressed=True,
-            output_dir=str(output),
-        )
+        quantize_model(model, tokenizer, recipe, loader, output, low_vram=low_vram)
     end_phase("export")
+    host_peak = peak_rss_bytes()
     tensor_hash, packed = fingerprint(output)
     selected = {n for n, active in routes.items() if active}
     if not packed or set(routes) != layers or packed != layers or selected != wanted:
@@ -174,6 +178,10 @@ def convert(name, source, method, train, output):
         model=name,
         revision=spec["rev"],
         method=method,
+        low_vram=low_vram,
+        host_peak_bytes=host_peak,
+        config_sha256=digest(output / "config.json"),
+        driver_sha256=digest(Path(inspect.getfile(quantize_model))),
         rank=rank,
         min_width=cutoff,
         observer="imatrix_mse",
@@ -260,6 +268,7 @@ if __name__ == "__main__":
     if visit == "score":
         result = score(name, folder, panels)
     else:
+        protocol = json.loads((Path(root) / "protocol.json").read_bytes())
         destination = (
             nullcontext(folder / "export")
             if visit == "cold"
@@ -267,7 +276,12 @@ if __name__ == "__main__":
         )
         with destination as path:
             result = convert(
-                name, Path(source), method, panels["calibration"], Path(path)
+                name,
+                Path(source),
+                method,
+                panels["calibration"],
+                Path(path),
+                low_vram=protocol["low_vram"],
             )
     with (folder / f"{visit}.json").open("x", encoding="utf-8") as file:
         json.dump(result, file, allow_nan=False, indent=2)
