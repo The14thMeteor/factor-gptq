@@ -15,8 +15,8 @@ ORIGINAL_MODELS = ("qwen3", "qwen25", "smol", "pythia")
 ARCHIVE_SHA = "e9fea1c0223ac8b9916afc7d42413ab0adfdf1088c4d199ae3b5f5c46fac4bde"
 
 
-def quality(label, reference, candidate):
-    result = compare(reference, candidate)
+def quality(label, reference, candidate, baseline="dense"):
+    result = compare(reference, candidate, baseline)
     text = []
     for item in result["panels"].values():
         text.append(f"{item['ratio']:.5f} [{item['upper95']:.5f}]")
@@ -130,10 +130,13 @@ def replay(path):
                 raise ValueError(f"Recomputed perplexity differs for {panel}")
             print(f"{panel:8} PPL {value:.5f}")
         return report
-    print("PPL ratio [one-sided 95% upper], official then reserved")
+    baseline = protocol["methods"][0]
+    print(f"PPL ratio vs {baseline} [one-sided 95% upper], official then reserved")
     for method, scored in report["scores"].items():
-        if method != "dense":
-            result = quality(method, report["scores"]["dense"]["sums"], scored["sums"])
+        if method != baseline:
+            result = quality(
+                method, report["scores"][baseline]["sums"], scored["sums"], baseline
+            )
             ref = report["summary"][method]["quality"]
             if result["passed"] != ref["passed"]:
                 raise ValueError("Recomputed quality decision differs from report")

@@ -10,6 +10,7 @@ import torch.nn.functional as F
 from torch import Tensor
 
 from .factor import FactorHessian, NystromSketch, effective_rank
+from .refit import refit_scales_
 
 
 @dataclass(frozen=True)
@@ -120,6 +121,7 @@ def quantize(
     damping: float = 0.01,
     seed: int = 0,
     act_order: bool = True,
+    refit_scales: bool = False,
 ) -> QuantizedWeight:
     """Calibrate and quantize one floating-point [out, in] weight to W4.
 
@@ -127,6 +129,8 @@ def quantize(
     Use rank=None for dense GPTQ. Layers with width <= 2 * rank + 1 also
     stay dense. Inputs and weights are never modified.
     An empty calibration or failed factorization uses round-to-nearest (RTN).
+    Set refit_scales to adjust group scales after rounding on factored layers.
+    Dense layers and RTN fallbacks keep their original scales.
     """
     if weight.ndim != 2 or weight.numel() == 0 or not weight.is_floating_point():
         raise ValueError("weight must be a nonempty floating-point matrix")
@@ -141,6 +145,10 @@ def quantize(
             raise ValueError(f"{name} must be a positive integer")
     if not math.isfinite(damping) or damping < 0:
         raise ValueError("damping must be finite and nonnegative")
+    if not isinstance(refit_scales, bool):
+        raise ValueError("refit_scales must be a boolean")
+    if refit_scales and rank is None:
+        raise ValueError("refit_scales requires a positive rank")
     if (
         isinstance(seed, bool)
         or not isinstance(seed, int)
@@ -175,6 +183,7 @@ def quantize(
         w = weight.index_select(1, perm).float().unsqueeze(0)
         codes = torch.empty((rows, width), device=device, dtype=torch.int8)
         update = partial(_round_block, scales=scales, groups=perm // size, codes=codes)
+        stats = h if refit_scales and isinstance(h, FactorHessian) else None
         if isinstance(h, FactorHessian):
             h = FactorHessian(h.diagonal[perm][None], h.factor[perm][None])
             _, bad = h.solve(w, block_size, damping, update)
@@ -185,7 +194,12 @@ def quantize(
             h = h.T.index_select(0, perm).T
             used_rtn = _dense_solve(w, h, block_size, damping, update)
         del w, h, update
-        codes = codes.index_select(1, perm.argsort()).to(torch.uint8)
+        codes = codes.index_select(1, perm.argsort())
+        if stats is not None and not used_rtn:
+            refit_scales_(
+                weight, codes, scales, stats.diagonal, stats.factor, size, damping
+            )
+        codes = codes.to(torch.uint8)
         if width % 2:
             codes = F.pad(codes, (0, 1))
         packed = (codes[:, ::2] & 15) | (codes[:, 1::2] << 4)

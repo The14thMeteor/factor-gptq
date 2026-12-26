@@ -1,0 +1,43 @@
+{
+  "time_utc": "2026-12-21T06:44:37.375730+00:00",
+  "start": "7a8015c250fadcc8d97cef0cdcd72aae61b3af04",
+  "upstream": "6bb3b356bc3e71237e5aa63653a4122aba69d22d",
+  "patch_sha256": "3c5d01d09334e5d7fda8961ff004813bce1d36cf42764a640a4dd8f7287ed53f",
+  "files": {
+    "benchmarks/model.py": "8db53163a37f8e0654e0aaeb66499d5891880685bf43bbc6edd8f4af3aff9a44",
+    "benchmarks/worker.py": "38eade26c5d96581bca0e3cb5600594d75c3fb8c7ff6ed5b5935af39edc2f127",
+    "benchmarks/inputs.py": "7635f9dc92b74a0909aae03ffd57854fb09964b73cbc16709c0f7fd0a0e0d35d",
+    "benchmarks/metrics.py": "8ab3e9be4b7ef4522db94108badebf1006dba0eac48775057894e806381a0b1c",
+    "benchmarks/replay.py": "76f8b093f428c290812360ee97363a74cf7a63bbcca3412c0bde39c7c2c7424d",
+    "benchmarks/PROTOCOL.md": "558d7ec8747cbe639f075f654d728f35a4f0ecdbeaafa3921e9893709a2e4c30",
+    "benchmarks/REFIT.md": "13c95c5ae8675eb38a775dc31da036315884ddbe4c3edf67bf6295bc9b792dec",
+    "benchmarks/OFFLOAD.md": "cbab08fe13a171bca431af1c184d093309f60798ed7c8d2fbab83cb80e5fdfa7",
+    "benchmarks/data/models.json": "fc071638c8ab1ff1ad9dae4a76d3e239e902f360c80f4d80372ce2d339198bfe",
+    "benchmarks/data/windows.json.gz": "4cab04f2c7234704baacf4b7fa5f174baff544f4dca1f68bcc73fb80803103a8",
+    "src/factor_gptq/__init__.py": "80407a7a70e0e015cc9d1616392dcdd6bf3aab8573cac86f7d72a5533924e411",
+    "src/factor_gptq/factor.py": "a49bb7b25461ae15c49b898f8e680d8e272c9b30250f5b52146a6d8674b97fde",
+    "src/factor_gptq/llmcompressor.py": "21f03b5f425c8099da088b674e30eb7dc82115765363d275e06c6c2be1412b15",
+    "src/factor_gptq/quantize.py": "dc84bebb4d1a3213f392582e7be478105cc2bd5d4bd83cdf140af1db1286b579",
+    "src/factor_gptq/refit.py": "57678212c49cff69bb033dfaefc4c1f2ca0ca93a33ffc724e96c989d116c468a",
+    "examples/compress.py": "f007d17350547e0b0af9deb96a05e0694c53d18ca5efd07641994c995dcaa010",
+    "integrations/llmcompressor/adapter.patch": "9cd887ae0d31d6062e847f7294b73991598501f6d87d72486f4ebdc1375a374d",
+    "integrations/llmcompressor/export.py": "fdcc6fa2852a631576f707ac80dee4e5672846c916757d88019bb813a2a385c3",
+    "integrations/llmcompressor/tests/test_factor_kernels.py": "56ccc9c65371cbb5022bbd118ef6aa0e15043e7be6c92ec488ad605d8a749964",
+    "integrations/llmcompressor/tests/test_factor_refit.py": "5d05441c6c6c3b1dcc72bfc9801a1e195a5387d2427da4f9ea3d01e46f1df127",
+    "integrations/llmcompressor/tests/test_factor_statistics.py": "3f4f0ca4255c5ef98a2295b343ca51a425827a04829e03401cce3c6d96309c26"
+  },
+  "model_revisions": {
+    "qwen25-7b": "d149729398750b98c0af14eb82c78cfe92750796",
+    "qwen25": "060db6499f32faf8b98477b0a26969ef7d8b9987",
+    "pythia": "50f5173d932e8e61f858120bcb800b97af589f46",
+    "smol": "effd688a12921b4cc83e3312b6feb579f70f9c71"
+  },
+  "warm_runs": {
+    "qwen25-7b": 3,
+    "qwen25": 0,
+    "pythia": 0,
+    "smol": 0
+  },
+  "command": "python benchmarks/model.py <model> --refit-scales --low-vram --offload-eval --allocator-limit-mib 3072 --model-dir <model-dir> --corpus-dir <corpus-dir> --warm-runs <warm-runs> --out <new-dir>",
+  "cublas_workspace_config": ":4096:8"
+}

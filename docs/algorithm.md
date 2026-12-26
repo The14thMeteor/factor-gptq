@@ -180,6 +180,52 @@ The solver falls back to RTN for a layer if factorization fails or if
 the square of a Cholesky diagonal entry falls at or below the numerical
 tolerance.
 
+## Refitting group scales
+
+After rounding, we can adjust the group scales once before releasing
+$d$ and $U$. Work in the original column order. For one output row, let
+$c_i$ be the fixed INT4 code, $g(i)$ its group and $s_j$ the initial
+scale of group $j$. Define $B_{ij}=c_i s_j$ if $g(i)=j$ and zero
+otherwise. For a relative scale change $\delta$, the new weight vector
+is $q+B\delta$, where $q=B\mathbf{1}$. The initial residual is $e=w-q$.
+
+We minimize the damped reconstruction error
+$(e-B\delta)^\top M_s(e-B\delta)$, with
+
+$$
+M_s=D_s+UU^\top,\qquad D_s=\operatorname{diag}(d)
++\text{damping}\cdot\operatorname{mean}(\operatorname{diag}(\widehat H))I.
+$$
+
+This uses the original calibration statistics, before the substitution
+for zero diagonal entries in the rounding step. Since groups have
+disjoint supports, $A=B^\top D_s B$ is diagonal. With $V=B^\top U$,
+the normal equations are
+
+$$
+(A+VV^\top)\delta=B^\top D_s e+V(U^\top e).
+$$
+
+The [implementation](../src/factor_gptq/refit.py) solves one system per
+row, in batches of at most 256 rows. With $k$ groups it solves a $k$
+dimensional system directly for $k\le 2r$. For larger $k$ it uses the
+Woodbury identity and solves a system of size $r$. Neither path forms
+the full Hessian or stores it for a later pass. Groups with only zero
+codes retain their scales. If the solve fails, the row stays unchanged.
+
+We clip each component of the unconstrained solution to $[-0.2,0.2]$
+and round the updated scales to their storage dtype. Clipping can
+increase the error when groups interact. We accept an update only if
+the stored scales reduce the quadratic for that row. For BF16 or FP16
+weights we also compare the old and new errors after rounding the
+products of codes and scales to the layer's dtype. Both checks use
+FP32 arithmetic and the same $d$ and $U$.
+
+The [tests](../tests/test_refit.py) compare both solves with a dense
+FP64 reference. They include examples where clipping or weight rounding
+reverses a gain. These checks concern the layer's approximate quadratic.
+Perplexity and task accuracy require [separate evaluation](results.md#scale-refitting).
+
 ## Equivalence and memory use
 
 In exact arithmetic both recurrences reproduce dense GPTQ for the same

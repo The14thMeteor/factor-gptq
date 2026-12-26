@@ -1,0 +1,26 @@
+--- a/src/factor_gptq/refit.py
++++ b/src/factor_gptq/refit.py
+@@ -40,7 +40,6 @@
+     rhs = (b * residual * d).sum(-1, keepdim=True)
+     projected = residual.flatten(1) @ u.flatten(0, 1)
+     rhs.add_(v @ projected.unsqueeze(-1))
+-    del b, residual
+ 
+     step, info = _solve(diag, v, rhs)
+     candidate = (s * (1 + step.squeeze(-1).clamp_(-0.2, 0.2))).to(initial.dtype)
+@@ -50,15 +49,6 @@
+     gain = (delta * (2 * rhs.squeeze(-1) - diag * delta)).sum(-1)
+     gain -= (delta.unsqueeze(1) @ v).square().sum((1, 2))
+     keep = info.eq(0) & (gain > 0) & gain.isfinite() & (candidate > 0).all(-1)
+-    if weight.dtype in (torch.bfloat16, torch.float16):
+-        # Rounding code × scale to the layer dtype can reverse a small gain.
+-        def stored_loss(scale):
+-            q = (codes * scale.float().unsqueeze(-1)).to(weight.dtype)
+-            error = weight.float().view_as(q) - q
+-            proj = error.flatten(1) @ u.flatten(0, 1)
+-            return (error.square() * d).sum((1, 2)) + proj.square().sum(1)
+-
+-        keep &= stored_loss(candidate) < stored_loss(s)
+     return torch.where(keep[:, None], candidate, initial)
+ 
+ 

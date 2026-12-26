@@ -1,0 +1,94 @@
+{
+  "qwen25-7b": {
+    "raw_report_sha256": "04482c44210edf6b550eb91b4069870c121547cbe548c8adf0f8a974051a5fb9",
+    "same_baseline": true,
+    "token_nll": {
+      "wide": "fd7da3ef3a3189e5d3a0a880b17270cab1359a8f8f24e26ba132c8fe1ca8e397",
+      "refit": "1a9aefbada7fb2620c9ee1e7f5e6b8be0063bee9f51dd686ecb7205729437738"
+    },
+    "nll_shapes": {
+      "official": [
+        24,
+        1023
+      ],
+      "reserved": [
+        96,
+        511
+      ]
+    },
+    "changed_tensors": 379,
+    "changed_packed_layers": 189,
+    "first_block_changed": [
+      "model.layers.0.mlp.down_proj.weight_scale"
+    ]
+  },
+  "qwen25": {
+    "raw_report_sha256": "185044970d06e4f40ab5080900d503cac7e22cddfd9f697ccebf6f493edd35b7",
+    "same_baseline": true,
+    "token_nll": {
+      "wide": "f85a118b2d8d2a9558b2b6267311e0cf0d21c1cf878b6cd192fb887c8cb287c8",
+      "refit": "da95c88fd70ff286f6835a635f8a5fe4bdd703e7eebf9ac59e98da12afcbf145"
+    },
+    "nll_shapes": {
+      "official": [
+        24,
+        1023
+      ],
+      "reserved": [
+        96,
+        511
+      ]
+    },
+    "changed_tensors": 323,
+    "changed_packed_layers": 161,
+    "first_block_changed": [
+      "model.layers.0.mlp.down_proj.weight_scale"
+    ]
+  },
+  "pythia": {
+    "raw_report_sha256": "d8295830c3534116d76cdfb8d645aa3d841ef98716081996d45e80bf7187bdf7",
+    "same_baseline": true,
+    "token_nll": {
+      "wide": "5c31df04c4b2387dbb7378b9ccb3ba4f735a1aa3c942c0d47192e1e871574da2",
+      "refit": "f9a608c6ea7578707c569c9320dfbdaff0a7ed87294329c2163e85cbee1ba6d0"
+    },
+    "nll_shapes": {
+      "official": [
+        24,
+        1023
+      ],
+      "reserved": [
+        96,
+        511
+      ]
+    },
+    "changed_tensors": 89,
+    "changed_packed_layers": 44,
+    "first_block_changed": [
+      "gpt_neox.layers.0.mlp.dense_4h_to_h.weight_scale"
+    ]
+  },
+  "smol": {
+    "raw_report_sha256": "30631e474ac579ac393f704a362a2b77bc498f03be783b3140f45d8c88301813",
+    "same_baseline": true,
+    "token_nll": {
+      "wide": "974ff468f45ab615aa03efa5af712e2db0881dc85cfbefc3ea0d6b708565d689",
+      "refit": "eb22ff843b91bee7bda8982dc2bc6246e3dd1895bad04886778e671ef55e3a53"
+    },
+    "nll_shapes": {
+      "official": [
+        24,
+        1023
+      ],
+      "reserved": [
+        96,
+        511
+      ]
+    },
+    "changed_tensors": 323,
+    "changed_packed_layers": 161,
+    "first_block_changed": [
+      "model.layers.0.mlp.down_proj.weight_scale"
+    ]
+  }
+}

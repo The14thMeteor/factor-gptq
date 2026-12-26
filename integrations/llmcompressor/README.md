@@ -18,6 +18,10 @@ git -C ../llm-compressor apply --check ../factor-gptq/runs/factor.patch
 git -C ../llm-compressor apply ../factor-gptq/runs/factor.patch
 ```
 
+To upgrade an older Factor GPTQ installation, generate a new patch
+and apply it to a clean checkout at the same revision. The patch
+includes the full implementation.
+
 For the [tested dependencies](constraints.txt), start with a separate
 Python 3.12 environment and a CUDA build of PyTorch 2.12.1. Set
 `BUILD_TYPE` to `release` so the build uses the released version of
@@ -43,6 +47,7 @@ new output directory for each run.
 
 ```sh
 python examples/compress.py ./Qwen3-4B ./calibration.txt --low-vram --out runs/qwen-wide
+python examples/compress.py ./Qwen3-4B ./calibration.txt --low-vram --refit-scales --out runs/qwen-refit
 python examples/compress.py ./Qwen3-4B ./calibration.txt --low-vram --dense --out runs/qwen-dense
 ```
 
@@ -64,6 +69,16 @@ python examples/compress.py ./Qwen3-4B ./calibration.txt --standard-offload --ou
 Without either option the model stays on GPU. All three modes cache
 intermediate activations on CPU. Use `--dense` to disable the Hessian
 approximation independently of weight placement.
+
+### Refit group scales
+
+`--refit-scales` adjusts each factored layer's group scales after GPTQ
+rounding and before the next subgraph runs. It reuses the layer's
+statistics, so calibration still takes one pass. The INT4 codes of
+the current layer stay fixed. Later layers can round differently
+because their inputs change. The checkpoint format and loading code
+stay the same. See the [derivation](../../docs/algorithm.md#refitting-group-scales)
+and [measurements](../../docs/results.md#scale-refitting).
 
 ### Keep the output projection on CPU
 
@@ -212,10 +227,12 @@ width of the layers you want to quantize with Factor GPTQ.
 | `hessian_rank` | `None` | A positive integer enables the Nyström approximation. |
 | `hessian_min_width` | `1` | Minimum number of input features for an eligible layer. |
 | `hessian_seed` | `0` | Seed for the local generator that draws the projection. |
+| `refit_scales` | `False` | Refit symmetric grouped INT4 scales on factored layers. Requires `hessian_rank`. |
 
 With a rank set, calibration requires a single process and `torch.nn.Linear`
 targets. Layers with `in_features <= 2 * hessian_rank + 1` always use dense
-GPTQ. Omit the three options to run the dense baseline.
+GPTQ. They skip refitting, as do layers that fall back to round-to-nearest.
+Omit all four options for the dense baseline.
 
 The script defaults to the model's `intermediate_size` for the width
 cutoff. On Qwen3-4B, 9,728 selects the MLP `down_proj` layers. For other
@@ -225,10 +242,10 @@ evaluates the reloaded model.
 
 ## Tests
 
-From the `factor-gptq` root, run the two test modules added by the patch.
+From the `factor-gptq` root, run the three test modules added by the patch.
 
 ```sh
-python -m pytest -q ../llm-compressor/tests/llmcompressor/modifiers/gptq/test_factor_kernels.py ../llm-compressor/tests/llmcompressor/modifiers/gptq/test_factor_statistics.py
+python -m pytest -q ../llm-compressor/tests/llmcompressor/modifiers/gptq/test_factor_kernels.py ../llm-compressor/tests/llmcompressor/modifiers/gptq/test_factor_statistics.py ../llm-compressor/tests/llmcompressor/modifiers/gptq/test_factor_refit.py
 ```
 
 For the full GPTQ suite, run `python -m pytest -q -rs tests/llmcompressor/modifiers/gptq`
@@ -247,11 +264,12 @@ python -m pytest -q tests/llmcompressor/transformers/compression/test_compress_t
 ## Patch contents
 
 [export.py](export.py) combines [adapter.patch](adapter.patch), the
-[solver](../../src/factor_gptq/factor.py) and the [tests](tests) into a
+[solver](../../src/factor_gptq/factor.py), [scale fit](../../src/factor_gptq/refit.py)
+and the [tests](tests) into a
 UTF-8 patch with LF line endings. It requires a new output file.
 The calibration and export patches are distributed separately.
 
 To update the adapter, edit the upstream checkout and save the diff with
-`git diff --output`. Exclude `factor.py` and the two `test_factor_*.py`
+`git diff --output`. Exclude `factor.py`, `refit.py` and the `test_factor_*.py`
 modules, which the exporter adds directly. The [review notes](review.md)
 describe the changes and their interaction with [writeback PR #3704](https://github.com/vllm-project/llm-compressor/pull/3704).

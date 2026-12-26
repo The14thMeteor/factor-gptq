@@ -5,6 +5,89 @@ by 4.44 GiB on Qwen2.5-7B and 1.03 GiB on Qwen3-4B-Instruct-2507.
 The absolute differences were nearly identical with and without CPU
 offload.
 
+## Scale refitting
+
+We [refit the group scales](algorithm.md#refitting-group-scales) once per
+factored MLP output projection. The baseline here is Factor GPTQ with
+the same inputs, observer, rank and batching. Both runs use CPU offload
+for conversion and scoring on one RTX 5090, with a 3,072 MiB PyTorch
+allocator limit. This limit excludes the CUDA context.
+
+On Qwen2.5-7B the median calibration and quantization time rose from
+36.36 to 38.04 s (+4.6%) across three warm runs per method. Load through
+export took 44.01 and 45.60 s. Both runs peaked at 2,205.7 MiB allocated
+and 2,874 MiB reserved. Each made 960 calibration and 960 propagation
+subgraph calls. The new step needed no additional forward or backward
+passes. The weight file stayed at 5,545,344,064 bytes.
+
+| Model | Layers refitted | Peak MiB, off → on | Official PPL, off → on | Reserved PPL, off → on |
+| --- | ---: | ---: | ---: | ---: |
+| [Qwen2.5-7B](../results/2026-12-21-refit-bf16/qwen25-7b.json.gz) | 28 | 2,205.7 → 2,205.7 | 8.211 → 8.190 | 9.073 → 9.033 |
+| [Qwen2.5-0.5B](../results/2026-12-21-refit-bf16/qwen25.json.gz) | 24 | 294.6 → 294.6 | 15.523 → 15.403 | 18.133 → 17.981 |
+| [SmolLM2-1.7B](../results/2026-12-21-refit-bf16/smol.json.gz) | 24 | 664.7 → 664.7 | 9.770 → 9.723 | 11.151 → 11.146 |
+| [Pythia-160m](../results/2026-12-21-refit-bf16/pythia.json.gz) | 12 | 107.9 → 108.3 | 61.867 → 63.235 | 70.134 → 70.709 |
+
+The [protocol](../benchmarks/REFIT.md) requires a one-sided 95% upper
+bound of at most 1.01 on each perplexity ratio. Brackets give the upper
+bound from 10,000 paired article resamples. These are the same WikiText-2
+windows used in earlier regression tests.
+
+| Model | Official ratio [upper] | Reserved ratio [upper] | Both ≤ 1.01 |
+| --- | ---: | ---: | --- |
+| Qwen2.5-7B | 0.99744 [1.00034] | 0.99566 [0.99789] | Yes |
+| Qwen2.5-0.5B | 0.99228 [0.99734] | 0.99160 [0.99407] | Yes |
+| SmolLM2-1.7B | 0.99518 [0.99838] | 0.99955 [1.00262] | Yes |
+| Pythia-160m | 1.02211 [1.04485] | 1.00820 [1.01939] | No |
+
+Pythia missed both bounds. Refitting is off by default. These checks
+measure perplexity and conversion cost. A lower perplexity does not
+guarantee more correct answers.
+
+All four pairs reloaded successfully, with the same number of calls,
+batch boundaries, tensor layouts and file sizes. No layer fell back to
+round-to-nearest. In the first block only the output projection scales
+changed. In Qwen2.5-7B the different outputs then changed packed weights
+in 189 later projections. See the [export checks](../results/2026-12-21-refit-bf16/checks.json)
+and [replay commands](../benchmarks/README.md#scale-refitting).
+
+An [FP64 check](../results/2026-12-21-refit-bf16/README.md#local-reconstruction-error)
+found that rounding the dequantized weights to BF16 reversed a small
+improvement in 82 of 180,224 output rows in the initial run. With the
+additional check on rounded weights, none of the 180,224 rows had higher
+local error. All 88 fitted layers preserved their INT4 codes during the
+fit. The check ran separately from the conversion timings.
+
+### Last-word prediction
+
+We scored the same 4,858 [LAMBADA validation examples](../results/2026-12-21-refit-bf16/lambada/README.md)
+with the original BF16 model and the two exports. KL measures how closely
+each export matches the original distribution at the answer positions.
+An answer counts as correct only if every token ranks first given the
+reference prefix.
+
+| Model | Mean KL in nats, off → on | Correct, off → on | Gained | Lost |
+| --- | ---: | ---: | ---: | ---: |
+| Qwen2.5-7B | 0.05981 → 0.05700 | 3,208 → 3,190 | 144 | 162 |
+| Qwen2.5-0.5B | 0.14121 → 0.14159 | 1,985 → 1,945 | 178 | 218 |
+| SmolLM2-1.7B | 0.07993 → 0.08141 | 2,767 → 2,765 | 210 | 212 |
+| Pythia-160m | 1.06201 → 1.05103 | 248 → 290 | 147 | 105 |
+
+On Qwen2.5-7B, mean KL fell by 4.70%. Accuracy changed by −0.37
+percentage points, with a paired 95% bootstrap interval of [−1.09, +0.33].
+Refitting gained a net 24 answers on items the original got right and
+lost a net 42 on items it got wrong. The interval includes zero.
+
+### Additional articles
+
+On [71 previously unused WikiText-2 articles](../results/2026-12-21-refit-bf16/fresh/README.md),
+Qwen2.5-7B perplexity went from 9.861 to 9.839. The ratio was 0.99768
+with a one-sided 95% upper bound of 1.00021. Correct next-token
+predictions rose from 18,839 to 18,869 out of 36,281. In 39 positions
+the refit reduced KL by more than 0.000001 nat but changed a correct
+prediction to an error. At those positions the original model was
+also correct and none of the three models tied the correct token
+with its strongest competitor.
+
 ## Weight placement
 
 The [placement experiment](../benchmarks/OFFLOAD.md) compares the same

@@ -4,7 +4,7 @@ import argparse
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-CORE = HERE.parents[1] / "src" / "factor_gptq" / "factor.py"
+CORE = HERE.parents[1] / "src" / "factor_gptq"
 GPTQ = "llmcompressor/modifiers/gptq"
 
 
@@ -20,7 +20,8 @@ def new_file(source: Path, dest: str) -> str:
 
 def build_patch() -> bytes:
     patch = (HERE / "adapter.patch").read_text(encoding="utf-8")
-    patch += new_file(CORE, f"src/{GPTQ}/factor.py")
+    for module in ("factor.py", "refit.py"):
+        patch += new_file(CORE / module, f"src/{GPTQ}/{module}")
     for test in sorted((HERE / "tests").glob("test_factor_*.py")):
         patch += new_file(test, f"tests/{GPTQ}/{test.name}")
     return patch.encode("utf-8")

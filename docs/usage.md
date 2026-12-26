@@ -38,6 +38,7 @@ can alter FP32 sums, column order and rounding decisions.
 | `damping` | `0.01` | Fraction of the mean Hessian diagonal added to each diagonal entry. |
 | `seed` | `0` | Seed for the random projection. |
 | `act_order` | `True` | Visit columns in descending order of the Hessian diagonal. |
+| `refit_scales` | `False` | Adjust group scales after rounding each factored layer. Requires a positive `rank`. |
 
 Groups follow the original column order even with `act_order=True`.
 The last group or block may be shorter. For a dense baseline, use
@@ -46,6 +47,25 @@ The last group or block may be shorter. For a dense baseline, use
 `q.used_rtn` indicates a fallback to round-to-nearest without error
 compensation. This occurs for empty or all-zero inputs or when
 [factorization fails](algorithm.md).
+
+## Refitting group scales
+
+```python
+q = quantize(layer.weight, x[mask], rank=32, refit_scales=True)
+```
+
+The [fit](algorithm.md#refitting-group-scales) keeps the INT4 codes
+fixed and adjusts all scales in a row together. It reads the layer's
+existing statistics before releasing them. Dense layers selected by
+width and RTN fallbacks keep their initial scales. Passing both
+`rank=None` and `refit_scales=True` raises `ValueError`.
+
+For BF16 and FP16 weights, the fit also checks
+the error after rounding the dequantized weights to that dtype.
+
+In sequential calibration, later layers see the revised outputs. Their
+codes may change. Check [held-out results](results.md#scale-refitting)
+for the model and task you care about.
 
 ## Saving and loading weights
 
@@ -65,8 +85,8 @@ use the [LLM Compressor integration](../integrations/llmcompressor/README.md).
 
 ## INT4 layout
 
-Each row uses one FP32 scale per group, `max(abs(weight)) / 7` on the
-original group or 1 for all zeros. Divide the corrected weight by the
+Each row starts with one FP32 scale per group, `max(abs(weight)) / 7` on
+the original group or 1 for all zeros. Divide the corrected weight by the
 scale, round to the nearest integer (ties to even) and clamp to $[-8,7]$.
 
 `packed` stores two signed four-bit codes per byte in two's complement.

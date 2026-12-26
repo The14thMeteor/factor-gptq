@@ -18,6 +18,11 @@ def main():
     )
     p.add_argument("--rank", type=int, default=128)
     p.add_argument("--dense", action="store_true", help="use dense GPTQ as a control")
+    p.add_argument(
+        "--refit-scales",
+        action="store_true",
+        help="refit INT4 scales on factored layers before propagating their outputs",
+    )
     placement = p.add_mutually_exclusive_group()
     placement.add_argument(
         "--low-vram",
@@ -43,6 +48,8 @@ def main():
     args = p.parse_args()
     if args.out.exists():
         p.error("--out must be a new directory")
+    if args.refit_scales and args.dense:
+        p.error("--refit-scales requires Factor GPTQ, remove --dense")
     if args.rank <= 0 or (args.min_width is not None and args.min_width <= 0):
         p.error("rank and minimum width must be positive")
 
@@ -58,6 +65,8 @@ def main():
         p.error(
             "Install the patched LLM Compressor described in integrations/llmcompressor"
         )
+    if args.refit_scales and "refit_scales" not in GPTQModifier.model_fields:
+        p.error("update the Factor GPTQ patch to use --refit-scales")
     if args.allocator_limit_mib is not None:
         total = torch.cuda.get_device_properties(0).total_memory
         limit = args.allocator_limit_mib * 2**20
@@ -110,6 +119,8 @@ def main():
         )
     if args.one_module_at_a_time:
         options["batched_quantization"] = 1
+    if args.refit_scales:
+        options["refit_scales"] = True
     modifier = GPTQModifier(
         targets="Linear", ignore=[names[head]], scheme="W4A16", **options
     )

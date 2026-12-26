@@ -17,6 +17,14 @@ The [solver](../../src/factor_gptq/factor.py) uses the existing Triton or
 PyTorch kernel with the observer's scales and zero points. The output
 format is unchanged.
 
+With `refit_scales=True`, the modifier uses the original weights and the
+unpermuted factors to [fit the scales](../../docs/algorithm.md#refitting-group-scales)
+before `update_batch_qparams`. Both the dequantized weights and their
+scales change together. The logged GPTQ loss still describes the rounding
+step. The planner includes temporary storage for one tile of rows.
+For BF16 and FP16 layers, the fit rejects a row if multiplying codes
+by the new scales and casting to the layer's dtype erases the gain.
+
 ## Compatibility and quality
 
 With the approximation disabled, Qwen3-4B exports matched upstream tensor

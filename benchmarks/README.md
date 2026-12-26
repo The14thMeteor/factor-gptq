@@ -13,6 +13,7 @@ python -m pip install "numpy>=1.24"
 python benchmarks/replay.py
 python benchmarks/replay.py --low-vram
 python benchmarks/replay.py --historical
+python benchmarks/replay.py results/2026-12-21-refit-bf16/qwen25-7b.json.gz
 ```
 
 The default command reads the [four model reports and writeback checks](../results/2026-12-19).
@@ -23,9 +24,10 @@ It also checks the [offloaded scoring runs](../docs/results.md#scoring-with-cpu-
 and the original four model reports.
 `--historical` reads the [earlier four-model and five-GPU runs](data/historical.json.gz).
 
-Each line gives the perplexity ratio to dense GPTQ and its one-sided
+Each line gives the perplexity ratio to the baseline and its one-sided
 95% upper confidence bound in brackets. The first pair is for `official`,
-the second for `reserved`. Here is the Pythia-160m result.
+the second for `reserved`. The baseline is dense GPTQ except in
+[scale refitting](#scale-refitting) runs. Here is the Pythia-160m result.
 
 ```text
 wide                    1.00668 [1.02540]  1.01170 [1.02278]  FAIL
@@ -39,6 +41,7 @@ exception if the recomputed values disagree with the report.
 ```sh
 python -m pip install ".[bench]"
 python benchmarks/linear.py --device cpu --out runs/cpu.json
+python benchmarks/linear.py --device cpu --refit-scales --out runs/refit.json
 python benchmarks/linear.py --device cuda --out runs/cuda.json
 ```
 
@@ -47,7 +50,8 @@ and inputs generated on CPU. The 512 calibration rows and 256 evaluation
 rows are independent draws from a shared 32-dimensional basis plus noise.
 
 Dense GPTQ, Factor GPTQ (`rank=64`) and round-to-nearest use the same
-group scales. For evaluation inputs $X$, original weights $W$ and
+initial group scales. `--refit-scales` adds a Factor GPTQ run that adjusts
+the scales after rounding. For evaluation inputs $X$, original weights $W$ and
 dequantized weights $Q$, the relative squared output error is
 
 $$
@@ -74,6 +78,36 @@ versions of the solver. The `final` runs use `c008600`. All versions used
 the same benchmark script from `e8d149b` with the solver chosen by
 `PYTHONPATH`. The `paired_timings` section records a separate comparison
 in one process. The first pair in each case is a warm-up.
+
+## Scale refitting
+
+Use the [patched LLM Compressor](../integrations/llmcompressor/README.md)
+to compare Factor GPTQ with its original scales (`wide`) against
+the same recipe with [refitting](REFIT.md) enabled (`refit`).
+
+```sh
+python benchmarks/model.py qwen25-7b --download --low-vram --offload-eval --allocator-limit-mib 3072 --warm-runs 3 --refit-scales --out runs/refit-7b
+python benchmarks/replay.py runs/refit-7b/report.json
+```
+
+For `qwen25`, `smol` and `pythia`, set `--warm-runs 0` and choose a
+new output directory for each model. Replay the [saved reports](../results/2026-12-21-refit-bf16)
+on CPU by passing the `.json.gz` paths to `replay.py`.
+
+To verify the local error and the codes in the saved checkpoint, keep
+the run directory and rerun the conversion with [check_refit.py](check_refit.py).
+Use the same model directory and patched environment. For the download
+command above, the local inputs are in `runs/inputs/qwen25-7b`.
+
+```sh
+python benchmarks/check_refit.py qwen25-7b runs/inputs/qwen25-7b runs/refit-7b runs/check-7b.json
+```
+
+This check recomputes the damped quadratic in FP64 for each output
+row. The two columns compare FP32 products of codes and scales, then
+the same products rounded to BF16. The script also checks that the
+packed INT4 codes match the ones chosen before fitting. Its timings
+include the checks. Use the original run for performance comparisons.
 
 ## Quantize and evaluate full models
 

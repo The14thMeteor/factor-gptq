@@ -26,6 +26,9 @@ def main():
     p.add_argument("--rank", type=int, default=64)
     p.add_argument("--seed", type=int, default=7)
     p.add_argument("--repeats", type=int, default=3)
+    p.add_argument(
+        "--refit-scales", action="store_true", help="also time scale refitting"
+    )
     p.add_argument("--out", type=Path)
     args = p.parse_args()
     n, rank = args.width, args.rank
@@ -78,10 +81,12 @@ def main():
         script_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         code={
             f: hashlib.sha256((source / f).read_bytes()).hexdigest()
-            for f in ("quantize.py", "factor.py")
+            for f in ("quantize.py", "factor.py", "refit.py")
         },
     )
     variants = {"dense": None, "factor": rank}
+    if args.refit_scales:
+        variants["refit"] = rank
     samples = {label: [] for label in variants}
     for i in range(args.repeats + 1):
         for label in variants if i % 2 == 0 else reversed(variants):
@@ -90,7 +95,13 @@ def main():
                 torch.cuda.reset_peak_memory_stats()
                 base = torch.cuda.memory_allocated()
             start = time.perf_counter()
-            q = quantize(weight, train.split(64), rank=variants[label], seed=args.seed)
+            q = quantize(
+                weight,
+                train.split(64),
+                rank=variants[label],
+                seed=args.seed,
+                refit_scales=label == "refit",
+            )
             if cuda:
                 torch.cuda.synchronize()
             elapsed = time.perf_counter() - start

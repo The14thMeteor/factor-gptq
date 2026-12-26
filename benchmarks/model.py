@@ -1,4 +1,4 @@
-"""Compare native dense GPTQ and Factor GPTQ on one pinned model."""
+"""Compare GPTQ variants on one pinned model."""
 
 import argparse
 import json
@@ -69,6 +69,11 @@ def main():
         "--factor-only", action="store_true", help="skip the dense GPTQ baseline"
     )
     selection.add_argument(
+        "--refit-scales",
+        action="store_true",
+        help="compare wide-layer Factor GPTQ with and without scale refitting",
+    )
+    selection.add_argument(
         "--native-gptq",
         action="store_true",
         help="run LLM Compressor's own sequential GPTQ on a CPU-loaded model",
@@ -117,6 +122,8 @@ def main():
     methods = ["dense", "wide"]
     if args.factor_only:
         methods = ["wide"]
+    elif args.refit_scales:
+        methods = ["wide", "refit"]
     elif args.native_gptq:
         methods = ["native"]
     elif args.all_layers:
@@ -128,6 +135,8 @@ def main():
     protocol += [DATA / "windows.json.gz", DATA / "models.json"]
     protocol.append(HERE.parent / "src" / "factor_gptq" / "llmcompressor.py")
     protocol.append(HERE / "OFFLOAD.md")
+    if args.refit_scales:
+        protocol.append(HERE / "REFIT.md")
     record = dict(
         model=args.model,
         system=platform.system(),
@@ -182,8 +191,10 @@ def main():
         )
         if len(methods) == 1:
             summary[m]["ppl"] = perplexities(scores[m]["sums"])
-        elif m != "dense":
-            summary[m]["quality"] = compare(scores["dense"]["sums"], scores[m]["sums"])
+        elif m != methods[0]:
+            summary[m]["quality"] = compare(
+                scores[methods[0]]["sums"], scores[m]["sums"], baseline=methods[0]
+            )
     report = dict(
         protocol=record, conversions=conversions, scores=scores, summary=summary
     )

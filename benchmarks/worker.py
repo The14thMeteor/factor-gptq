@@ -83,11 +83,16 @@ def convert(
     entry = importlib.import_module("llmcompressor.entrypoints.oneshot")
     spec = MODELS[name]
     native = method == "native"
-    rank = 128 if method in ("wide", "all") else None
-    cutoff = spec["width"] if method == "wide" else 1
+    wide = method in ("wide", "refit")
+    rank = 128 if wide or method == "all" else None
+    cutoff = spec["width"] if wide else 1
     options = {}
     if not native:
         options = dict(hessian_rank=rank, hessian_seed=SEED, hessian_min_width=cutoff)
+    if method == "refit":
+        if "refit_scales" not in GPTQModifier.model_fields:
+            raise ValueError("Update the Factor GPTQ patch to use --refit-scales")
+        options["refit_scales"] = True
     if one_module_at_a_time:
         options["batched_quantization"] = 1
     recipe = GPTQModifier(
@@ -126,7 +131,7 @@ def convert(
     wanted = {
         n
         for n in layers
-        if method == "all" or (method == "wide" and n.endswith("." + spec["wide"]))
+        if method == "all" or (wide and n.endswith("." + spec["wide"]))
     }
 
     def end_phase(label):
@@ -171,6 +176,16 @@ def convert(
         fallbacks.extend(modifier._rtn_fallback_module_names)
         return finalize(modifier, *args, **kwargs)
 
+    count_refits = nullcontext()
+    if method == "refit":
+        refit = base.refit_scales_
+
+        def counted_refit(*args, **kwargs):
+            calls["refit"] += 1
+            return refit(*args, **kwargs)
+
+        count_refits = patch.object(base, "refit_scales_", counted_refit)
+
     # Instrument only this benchmark process. Quantization uses the native modifier.
     end_phase("load")
     with (
@@ -183,6 +198,7 @@ def convert(
         patch.object(base, "prepare_batch", observe),
         patch.object(Subgraph, "forward", counted),
         patch.object(GPTQModifier, "on_finalize", finish),
+        count_refits,
     ):
         quantize_model(
             model,
@@ -199,8 +215,10 @@ def convert(
     selected = {n for n, active in routes.items() if active}
     if not packed or set(routes) != layers or packed != layers or selected != wanted:
         raise ValueError("Packed modules or factor routing differ from the protocol")
-    if method == "wide" and len(selected) != spec["layers"]:
+    if wide and len(selected) != spec["layers"]:
         raise ValueError("The cutoff did not select exactly the wide projections")
+    if method == "refit" and calls["refit"] != len(selected.difference(fallbacks)):
+        raise ValueError("Expected exactly one refit per successful factored layer")
     module_dir = Path(inspect.getfile(GPTQModifier)).parent
     return dict(
         model=name,
