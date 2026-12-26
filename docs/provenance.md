@@ -9,6 +9,7 @@ includes it and the integration tests in the generated patch.
 | Experiment | Revision |
 | --- | --- |
 | Base for the Factor GPTQ, calibration and export patches | [LLM Compressor `6bb3b35`](https://github.com/vllm-project/llm-compressor/commit/6bb3b356bc3e71237e5aa63653a4122aba69d22d) |
+| Factor GPTQ proposal, without scale refitting | [RFC #3750](https://github.com/vllm-project/llm-compressor/issues/3750) and [PR #3751](https://github.com/vllm-project/llm-compressor/pull/3751), initially based on [`aec885d`](https://github.com/vllm-project/llm-compressor/commit/aec885d3cdb5df4ffabafeff0b109449e7148bcd) |
 | Separate writeback optimization | [PR #3704](https://github.com/vllm-project/llm-compressor/pull/3704) at `38e2bdc6096f5948ed839f1f31e98642645cbad1` |
 | Separate embedding comparison on CPU | [PR #3714](https://github.com/vllm-project/llm-compressor/pull/3714) at `1055409d42250d93313838286d842321fb9531f8` |
 | Historical dense baseline | [LLM Compressor `1ea1ef6`](https://github.com/vllm-project/llm-compressor/commit/1ea1ef660912e8ce4cc705e1347736858e78c5f7) |

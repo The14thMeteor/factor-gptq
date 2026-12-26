@@ -1,13 +1,15 @@
 # LLM Compressor integration
 
-The patch adds an optional low-rank Hessian to `GPTQModifier`. It uses
-LLM Compressor's existing observers, rounding kernels and
-`compressed-tensors` export. Recipes without `hessian_rank` keep using
-dense GPTQ.
+[RFC #3750](https://github.com/vllm-project/llm-compressor/issues/3750)
+and [PR #3751](https://github.com/vllm-project/llm-compressor/pull/3751)
+propose adding Factor GPTQ to `GPTQModifier`. The solver reuses LLM
+Compressor's observers, rounding kernels and `compressed-tensors` export.
+Recipes without `hessian_rank` keep using dense GPTQ.
 
-The patch runs on its own. Install the local `factor-gptq` package as
-well if you plan to run the [example](../../examples/compress.py)
-or [benchmarks](../../benchmarks/README.md).
+The patch below includes the solver and an optional [scale refit](#refit-group-scales).
+The upstream proposal covers only the solver. To reproduce the benchmarks,
+apply the patch to the pinned revision below. Skip the patch if you are
+testing the PR branch directly.
 
 ## Installation
 
@@ -25,8 +27,11 @@ git -C ../llm-compressor apply ../factor-gptq/runs/factor.patch
 To update an older installation, generate a new patch and apply it to a
 clean checkout of the same revision.
 
-For the [tested dependencies](constraints.txt), start with a separate
-Python 3.12 environment and a CUDA build of PyTorch 2.12.1. Set
+The patch works without a separate Factor GPTQ installation. The
+[example](../../examples/compress.py) and [benchmarks](../../benchmarks/README.md)
+also use the local `factor-gptq` package. Start with a Python 3.12
+environment and a CUDA build of PyTorch 2.12.1. See the
+[tested versions](constraints.txt). Set
 `BUILD_TYPE` to `release` so the build uses the released version of
 `compressed-tensors`.
 
