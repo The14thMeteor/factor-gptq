@@ -101,16 +101,23 @@ def main():
     if not (args.low_vram or args.standard_offload):
         model.to("cuda")
     head = model.get_output_embeddings()
-    names = {module: name for name, module in model.named_modules()}
-    if head not in names:
+    if head is None or head not in model.modules():
         p.error("expected a causal language model with an output head")
-    layers = [m for m in names if isinstance(m, torch.nn.Linear) and m is not head]
+    # GPT-NeoX saves lm_head as embed_out. An ignore list can miss it on reload.
+    layers = {
+        name: layer.in_features
+        for name, layer in model.named_modules()
+        if isinstance(layer, torch.nn.Linear) and layer is not head
+    }
+    if not layers:
+        p.error("no linear layers to quantize")
     options = {}
     if not args.dense:
         width = args.min_width or getattr(model.config, "intermediate_size", None)
         if not width:
             p.error("this model requires --min-width")
-        count = sum(m.in_features >= max(width, 2 * args.rank + 2) for m in layers)
+        cutoff = max(width, 2 * args.rank + 2)
+        count = sum(n >= cutoff for n in layers.values())
         if not count:
             p.error("no eligible layers, check --rank and --min-width")
         print(f"Using rank {args.rank} on {count}/{len(layers)} linear layers")
@@ -121,9 +128,7 @@ def main():
         options["batched_quantization"] = 1
     if args.refit_scales:
         options["refit_scales"] = True
-    modifier = GPTQModifier(
-        targets="Linear", ignore=[names[head]], scheme="W4A16", **options
-    )
+    modifier = GPTQModifier(targets=list(layers), scheme="W4A16", **options)
     loader = torch.utils.data.DataLoader(samples, batch_size=None)
     quantize_model(
         model,

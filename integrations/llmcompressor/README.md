@@ -1,9 +1,13 @@
 # LLM Compressor integration
 
-The patch adds Factor GPTQ to `GPTQModifier`. Dense GPTQ remains the
-default. LLM Compressor handles calibration, weight observers, rounding
-kernels and `compressed-tensors` export. The patch is self-contained.
-The example and benchmarks below also use the local `factor-gptq` package.
+The patch adds an optional low-rank Hessian to `GPTQModifier`. It uses
+LLM Compressor's existing observers, rounding kernels and
+`compressed-tensors` export. Recipes without `hessian_rank` keep using
+dense GPTQ.
+
+The patch runs on its own. Install the local `factor-gptq` package as
+well if you plan to run the [example](../../examples/compress.py)
+or [benchmarks](../../benchmarks/README.md).
 
 ## Installation
 
@@ -18,9 +22,8 @@ git -C ../llm-compressor apply --check ../factor-gptq/runs/factor.patch
 git -C ../llm-compressor apply ../factor-gptq/runs/factor.patch
 ```
 
-To upgrade an older Factor GPTQ installation, generate a new patch
-and apply it to a clean checkout at the same revision. The patch
-includes the full implementation.
+To update an older installation, generate a new patch and apply it to a
+clean checkout of the same revision.
 
 For the [tested dependencies](constraints.txt), start with a separate
 Python 3.12 environment and a CUDA build of PyTorch 2.12.1. Set
@@ -42,8 +45,8 @@ python -m pip install -c integrations/llmcompressor/constraints.txt -e . -e ../l
 
 [compress.py](../../examples/compress.py) reads a local checkpoint and a
 UTF-8 file with one calibration example per line. It uses up to 32 nonempty
-lines, truncating each to 256 tokens. Use a BF16-capable CUDA GPU and a
-new output directory for each run.
+lines, truncating each to 256 tokens. Use a CUDA GPU with BF16 support
+and a fresh output directory for each run.
 
 ```sh
 python examples/compress.py ./Qwen3-4B ./calibration.txt --low-vram --out runs/qwen-wide
@@ -72,13 +75,12 @@ approximation independently of weight placement.
 
 ### Refit group scales
 
-`--refit-scales` adjusts each factored layer's group scales after GPTQ
-rounding and before the next subgraph runs. It reuses the layer's
-statistics, so calibration still takes one pass. The INT4 codes of
-the current layer stay fixed. Later layers can round differently
-because their inputs change. The checkpoint format and loading code
-stay the same. See the [derivation](../../docs/algorithm.md#refitting-group-scales)
-and [measurements](../../docs/results.md#scale-refitting).
+`--refit-scales` uses the current layer's calibration statistics to
+[adjust its group scales](../../docs/algorithm.md#refitting-group-scales)
+after GPTQ rounds the weights. This keeps the layer's INT4 codes fixed.
+Later layers receive different inputs and may round differently. Check
+the [perplexity and last-word results](../../docs/results.md#scale-refitting)
+before enabling it.
 
 ### Keep the output projection on CPU
 
@@ -177,24 +179,33 @@ now release temporary buffers earlier.
 
 ## Recipe options
 
-For an existing `oneshot` call, pass the following modifier as `recipe`.
-This example uses Qwen3-4B's MLP width and looks up the output layer
-by module identity.
+Pass this modifier as `recipe` to `oneshot`. It quantizes the linear
+layers except the output head. Only layers at least as wide as the MLP
+down projection use the approximation.
 
 ```python
+import torch
 from llmcompressor.modifiers.gptq import GPTQModifier
 
 head = model.get_output_embeddings()
-head_name = next(name for name, module in model.named_modules() if module is head)
+targets = [
+    name for name, layer in model.named_modules()
+    if isinstance(layer, torch.nn.Linear) and layer is not head
+]
 recipe = GPTQModifier(
-    targets="Linear",
-    ignore=[head_name],
+    targets=targets,
     scheme="W4A16",
     hessian_rank=128,
     hessian_min_width=model.config.intermediate_size,
     hessian_seed=20261127,
 )
 ```
+
+Explicit target names matter for GPT-NeoX. For example, Transformers
+loads Pythia's `embed_out` as `lm_head`. An ignore list that contains
+only the saved name can make the loader expect quantized weights for
+the unquantized head. [The export example](../../examples/compress.py)
+avoids that mismatch by listing the layers to quantize.
 
 With both the [calibration](#keep-the-output-projection-on-cpu) and
 [export](#compare-embeddings-on-cpu-during-export) patches, use the
@@ -234,11 +245,10 @@ targets. Layers with `in_features <= 2 * hessian_rank + 1` always use dense
 GPTQ. They skip refitting, as do layers that fall back to round-to-nearest.
 Omit all four options for the dense baseline.
 
-The script defaults to the model's `intermediate_size` for the width
-cutoff. On Qwen3-4B, 9,728 selects the MLP `down_proj` layers. For other
-architectures, check the input widths or pass `--min-width`. The
-[benchmark](../../benchmarks/README.md) checks the selected layers and
-evaluates the reloaded model.
+On Qwen3-4B the default cutoff (`model.config.intermediate_size`) is
+9,728, which selects the MLP `down_proj` layers. Pass `--min-width` to
+change the cutoff. The [benchmark](../../benchmarks/README.md) checks
+which layers used the approximation and scores the exported model.
 
 ## Tests
 
@@ -263,11 +273,10 @@ python -m pytest -q tests/llmcompressor/transformers/compression/test_compress_t
 
 ## Patch contents
 
-[export.py](export.py) combines [adapter.patch](adapter.patch), the
-[solver](../../src/factor_gptq/factor.py), [scale fit](../../src/factor_gptq/refit.py)
-and the [tests](tests) into a
-UTF-8 patch with LF line endings. It requires a new output file.
-The calibration and export patches are distributed separately.
+[export.py](export.py) writes [adapter.patch](adapter.patch), the
+[solver](../../src/factor_gptq/factor.py), the [scale refit](../../src/factor_gptq/refit.py)
+and the [tests](tests) to a new UTF-8 patch with LF line endings.
+It leaves out the two optional CPU offload patches.
 
 To update the adapter, edit the upstream checkout and save the diff with
 `git diff --output`. Exclude `factor.py`, `refit.py` and the `test_factor_*.py`
