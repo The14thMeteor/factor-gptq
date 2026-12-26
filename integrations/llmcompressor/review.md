@@ -1,18 +1,18 @@
-# Factor GPTQ patch review
+# How the patch changes GPTQModifier
 
 The patch adds an optional approximation to the layer Hessian in
 `GPTQModifier`. It applies to [LLM Compressor `6bb3b35`](https://github.com/vllm-project/llm-compressor/commit/6bb3b356bc3e71237e5aa63653a4122aba69d22d)
 independently of [writeback PR #3704](https://github.com/vllm-project/llm-compressor/pull/3704).
 
-## Changes to GPTQ
+## Calibration and rounding
 
 Setting `hessian_rank` requires a single process and `torch.nn.Linear`
 targets. Eligible layers collect the diagonal and a random projection
 of the Hessian from the same masked inputs as dense GPTQ. Other layers
 keep the full Hessian. `GPTQLutBModifier` stays dense.
 
-The batch planner accounts for the projection matrix, projected Hessian,
-diagonal, block factors, temporary buffers and observer parameters.
+The batch planner counts the two projection-sized matrices, the
+diagonal, block factors, solver workspace and observer parameters.
 The [solver](../../src/factor_gptq/factor.py) uses the existing Triton or
 PyTorch kernel with the observer's scales and zero points. The output
 format is unchanged.
@@ -43,8 +43,8 @@ Intel XPU tests remain unverified.
 
 ## Layer selection
 
-The [example recipe](README.md) uses an input width of at least 9,728
-to select Qwen3-4B's MLP down projections. A width cutoff can also match
-fused projections or experts of the same width in other architectures.
-Should selection use the existing recipe target rules instead of adding
-`hessian_min_width`?
+The [example recipe](README.md#recipe-options) sets `hessian_min_width`
+to 9,728 for Qwen3-4B. That selects the MLP down projections. On other
+architectures the same cutoff may also match fused projections or
+experts. The cutoff chooses a Hessian representation for layers already
+targeted by the recipe. Narrower layers still get quantized.

@@ -1,32 +1,38 @@
-# Derivation of Factor GPTQ
+# How Factor GPTQ computes the block updates
 
-[GPTQ](https://arxiv.org/abs/2210.17323) rounds one weight column at a time
-and adjusts the remaining columns to compensate. Factor GPTQ replaces
-the layer Hessian with a diagonal matrix plus a low-rank term. We can
-then compute the block updates without forming the full inverse.
+[GPTQ](https://arxiv.org/abs/2210.17323) rounds one column of weights at a
+time. After each rounding step it adjusts the remaining columns to
+compensate for the error.
+
+For a layer with $n$ inputs, the dense Hessian has $n^2$ entries. Factor
+GPTQ approximates it by a diagonal matrix and a term of rank at most $r$.
+All earlier corrections to a block then share the same right factor,
+so we can store their combined coefficients in just $r$ columns.
 
 ## Layer reconstruction
 
 Let $X\in\mathbb{R}^{N\times n}$ contain $N>0$ unpadded calibration inputs.
 Let $W,Q\in\mathbb{R}^{m\times n}$ be the original and dequantized weights.
 For one output feature, write the corresponding rows as $w^\top$ and $q^\top$.
-Before restricting $q$ to the quantization grid, we can differentiate
-the mean squared change in that output.
+Treat $q$ as a continuous variable. The mean squared change in this
+output and its Hessian are
 
 $$
 \ell(q)=\frac{1}{N}\lVert X(w-q)\rVert_2^2,\qquad
 H=\nabla_q^2\ell=\frac{2}{N}X^\top X.
 $$
 
-All output features share $H$. It equals twice the empirical second
-moment matrix of the inputs, computed without centering.
-We evaluate [model perplexity](results.md) separately.
+Every output row uses the same $H$, twice the uncentered second moment
+of the calibration inputs. This objective measures the change in one
+layer's output. We measure [perplexity](results.md#perplexity) on the
+full model after export.
 
 ## Nyström approximation with a diagonal correction
 
 Draw $\Omega\in\mathbb{R}^{n\times r}$ once with independent Gaussian
-entries of mean zero and variance $1/n$. A single pass over batches $X_b$
-gives the diagonal $h$ and a sketch $Y$ of $H$.
+entries of mean zero and variance $1/n$. For each batch $X_b$ we need
+only the column sums of squares and the product $X_b^\top(X_b\Omega)$.
+Accumulating them gives the diagonal $h$ and a sketch $Y$ of $H$ in one pass.
 
 $$
 h_i=\frac{2}{N}\sum_{k=1}^N X_{ki}^2=H_{ii},\qquad
@@ -105,7 +111,7 @@ E_B R_{BB}=T_B-Q_B,\qquad
 \Delta W_J=-E_B R_{BJ}.
 $$
 
-### Positive definite diagonal term
+### Block updates when the diagonal is positive
 
 When $D$ is positive definite, define
 
@@ -140,7 +146,7 @@ $$
 In [the solver](../src/factor_gptq/factor.py), `upper` is $R_{BB}$,
 `scaled` is $V$, `gain` is $R_{BB}A_B$ and `state` is $Z$.
 
-### Singular diagonal term
+### Handling zeros on the diagonal
 
 Without damping, $D$ may be singular even when $M$ is positive definite.
 For example, $D=\operatorname{diag}(0,1)$ and $U=(1,1)^\top$ give
@@ -158,8 +164,8 @@ L_B &= K_B^{-1}A_B, & C &\leftarrow C-A_B^\top L_B.
 \end{aligned}
 $$
 
-To see which weights enter $B$, apply the GPTQ block identities to the
-entire prefix $P$ and suffix $F=B\cup J$. The corrected suffix satisfies
+Apply the block identities to the entire prefix $P$ and suffix
+$F=B\cup J$. After rounding $P$, the corrected suffix satisfies
 
 $$
 T_F-W_F=-E_P R_{PF}=(W_P-Q_P)M_{PF}(M_{FF})^{-1}.
@@ -206,12 +212,12 @@ $$
 (A+VV^\top)\delta=B^\top D_s e+V(U^\top e).
 $$
 
-The [implementation](../src/factor_gptq/refit.py) solves one system per
-row, in batches of at most 256 rows. With $k$ groups it solves a $k$
-dimensional system directly for $k\le 2r$. For larger $k$ it uses the
-Woodbury identity and solves a system of size $r$. Neither path forms
-the full Hessian or stores it for a later pass. Groups with only zero
-codes retain their scales. If the solve fails, the row stays unchanged.
+The [solver](../src/factor_gptq/refit.py) processes up to 256 rows at a
+time. For $k$ groups per row it solves a $k\times k$ system directly
+when $k\le 2r$. Otherwise it uses the Woodbury identity to reduce the
+system to $r\times r$. Both versions reuse $d$ and $U$. Groups with
+only zero codes keep their scales. If a solve fails, the row stays
+unchanged.
 
 We clip each component of the unconstrained solution to $[-0.2,0.2]$
 and round the updated scales to their storage dtype. Clipping can
@@ -228,11 +234,12 @@ Perplexity and task accuracy require [separate evaluation](results.md#scale-refi
 
 ## Equivalence and memory use
 
-In exact arithmetic both recurrences reproduce dense GPTQ for the same
-$M$, column order, quantization grid and rounding rule. The
-[reference test](../tests/test_quantize.py) constructs that matrix and
-quantizes it column by column. Replacing $H$ with $\widehat H$ can change
-the codes, as can roundoff near a rounding threshold.
+For a fixed $M$, both block recurrences give the same rounded weights as
+dense GPTQ in exact arithmetic, provided the column order, grid and
+rounding rule agree. The [reference test](../tests/test_quantize.py)
+forms $M$ explicitly and quantizes one column at a time. The approximation
+enters when we replace $H$ by $\widehat H$. In floating point, a small
+difference near a rounding threshold can also change an INT4 code.
 
 Calibration stores $\Omega$, $Y$ and $h$, or $n(2r+1)$ FP32 values.
 At $n=9728$ and $r=128$ that is 9.54 MiB per layer, compared with 361 MiB

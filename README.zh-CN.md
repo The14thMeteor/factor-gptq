@@ -1,18 +1,17 @@
 # Factor GPTQ
 
-[English](README.md) · [算法原理](docs/algorithm.md) · [使用说明](docs/usage.md) · [复现实验](benchmarks/README.md)
+[English](README.md) · [算法推导](docs/algorithm.md) · [Python 接口](docs/usage.md) · [测试结果](docs/results.md)
 
-Factor GPTQ 将 `torch.nn.Linear` 的权重量化为 INT4。校准时，它用 Nyström 低秩近似和对角修正来表示 Hessian 矩阵，保留原矩阵的对角元。
+Factor GPTQ 用更少的显存把线性层的权重量化为 INT4。常规 GPTQ 要保存完整的 Hessian 矩阵。输入维度翻一倍，存储开销就变成原来的四倍。以 Qwen2.5-7B 为例，一个 MLP 下投影层（`down_proj`）有 18,944 个输入特征，光是用 FP32 存下这份矩阵就要 1,369 MiB。
 
-以 Qwen2.5-7B 为例，MLP 下投影层（`down_proj`）有 18,944 个输入特征。用 FP32 保存完整的 Hessian 矩阵，每层需要 1,369 MiB。设 `rank=128` 后，每层的校准统计量只占 18.57 MiB。
+Factor GPTQ 在校准时保留 Hessian 的对角元，通过随机投影构造 [Nyström 低秩近似](docs/algorithm.md)。设 `rank=128` 时，同一层的校准统计量只占 **18.57 MiB**。省下的是量化过程中的显存。导出的 W4A16 权重格式和常规 GPTQ 相同。
 
-## 快速开始
+## 单层量化
 
-示例可在 CPU 上运行，需要 Python 3.10+ 和 PyTorch 2.5+。在仓库根目录执行以下命令。
+[示例](examples/linear.py)可在 CPU 上运行，需要 Python 3.10+ 和 PyTorch 2.5+。在仓库根目录安装即可。
 
 ```sh
 python -m pip install .
-python examples/linear.py
 ```
 
 ```python
@@ -24,31 +23,27 @@ layer = torch.nn.Linear(512, 64, bias=False)
 x = torch.randn(1024, 512)
 q = quantize(layer.weight, x, rank=32)
 
-print(q.packed.shape)  # torch.Size([64, 256])，每字节存两个权重
+print(q.packed.shape)  # torch.Size([64, 256])，每字节存两个 INT4 权重
 weight = q.dequantize(layer.weight.dtype)
 ```
 
-校准时，把 `x` 换成该层的输入激活。可以传入形状为 `[..., in_features]` 的张量，也可以用迭代器分批传入。`quantize` 不会修改原权重。
+量化已有模型时，把 `x` 换成这一层的输入激活。可以一次传入整个张量，也可以用迭代器分批传入。`quantize` 只读一遍校准数据，不会修改原权重。传入 `rank=None` 可使用常规 GPTQ。当 `in_features <= 2 * rank + 1` 时，低秩近似不再节省存储空间，程序会自动使用完整的 Hessian 矩阵。
 
-当 `rank=None` 或 `in_features <= 2 * rank + 1` 时，`quantize` 使用完整的 Hessian 矩阵。
+## 量化完整模型
 
-## LLM Compressor 集成
-
-按[集成说明](integrations/llmcompressor/README.md)安装补丁，准备好本地模型和校准文本，每行一条样本。用 [compress.py](examples/compress.py) 导出 `compressed-tensors` 格式的权重。
+按[集成说明](integrations/llmcompressor/README.md)安装 LLM Compressor 补丁。给[导出脚本](examples/compress.py)传入本地模型目录和校准文本文件，每行一条样本。
 
 ```sh
 python examples/compress.py ./Qwen2.5-7B ./calibration.txt --low-vram --out runs/qwen
 ```
 
-脚本默认将模型放在 GPU 上，对较宽的线性层使用 Factor GPTQ。加上 `--low-vram` 后，脚本按需将权重从系统内存加载到 GPU，最后在 CPU 上导出模型。加 `--dense` 可切换到常规 GPTQ。低秩近似目前只支持单进程校准。
+`--low-vram` 让暂时用不到的权重留在系统内存里，最后在 CPU 上导出 `compressed-tensors` 格式的模型。去掉这个选项，权重就常驻 GPU。加上 `--dense` 可用常规 GPTQ 做对照。低秩近似目前只支持单进程校准，适用于 `torch.nn.Linear` 层。
 
-如果希望由 LLM Compressor 直接导出模型，可以把 `--low-vram` 换成 `--standard-offload`，也可以直接调用 [`oneshot`](integrations/llmcompressor/README.md#recipe-options)。安装两份可选补丁后，校准时用不到的输出层权重留在 CPU 上，保存时也在 CPU 上检查输入嵌入和输出层能否共享权重。用 Factor GPTQ 量化 Qwen2.5-7B 时，[显存分配峰值](docs/results.md#factor-gptq-with-the-standard-pipeline)从 3,240.7 降至 2,206.2 MiB。
+[缩放因子重拟合](docs/results.md#scale-refitting)默认关闭。加上 `--refit-scales`，或在 Python 中设置 `refit_scales=True`，即可在每层量化后固定该层的 INT4 编码，重新拟合各组的缩放因子。Qwen2.5-7B 开启后，两组 WikiText-2 文本的困惑度都降了，但在 LAMBADA 的 4,858 道末词补全题中少答对 18 道。准确率变化的 95% 置信区间包含零。
 
-上面的 `--low-vram` 示例本身就能达到 2,206.2 MiB。加上[校准补丁](integrations/llmcompressor/README.md#keep-the-output-projection-on-cpu)，还能把 PyTorch 的预留显存峰值从 4,174 降至 3,134 MiB。
+## 显存占用与困惑度
 
-## 基准测试
-
-在一张 RTX 5090 上用 LLM Compressor 做 W4A16 量化，组大小为 128。仅 MLP 下投影层使用低秩近似（`rank=128`）。下表列出从加载到导出期间，PyTorch 实际分配的显存峰值。按需加载的两组测试使用 `--low-vram`，未安装上述可选补丁。
+下表列出 PyTorch 从加载到导出期间的显存分配峰值。测试使用一张 RTX 5090。两种方法都使用 W4A16，每 128 个权重一组。Factor GPTQ 只在 MLP 下投影层使用秩为 128 的近似。
 
 | 模型 | 权重加载方式 | 常规 GPTQ | Factor GPTQ |
 | --- | --- | ---: | ---: |
@@ -57,33 +52,22 @@ python examples/compress.py ./Qwen2.5-7B ./calibration.txt --low-vram --out runs
 | Qwen3-4B-Instruct-2507 | 按需加载 | 1,968.6 MiB | 918.6 MiB |
 | Qwen3-4B-Instruct-2507 | 常驻 GPU | 9,502.6 MiB | 8,452.5 MiB |
 
-量化 Qwen2.5-7B 时，Factor GPTQ 在两种加载方式下都节省了 **4.44 GiB** 显存。权重常驻 GPU 时，峰值降低了 22%，按需加载时降低了 67%。
+量化 Qwen2.5-7B 时，两种加载方式都省了 **4.44 GiB** 显存。按需加载时，校准和量化用时从 56.18 秒缩短到 38.93 秒，取预热后三次运行的中位数。Factor GPTQ 的系统内存占用峰值为 19.61 GiB。
 
-按需加载时，常规 GPTQ 的校准和量化耗时为 56.18 秒，Factor GPTQ 为 38.93 秒。让权重常驻 GPU，Factor GPTQ 用时 32.11 秒。耗时均为预热后三次运行的中位数。
+CUDA 上下文和分配器缓存还会占用额外显存。我们在一张 [RTX 3080 10 GB](docs/results.md#rtx-3080) 上用另一个进程占住部分显存，只留 **3,070 MiB** 可用。按需加载权重后，Qwen2.5-7B 能完成量化和导出，重新加载后跑完了全部 120 个评测窗口。[校准文本长短不一](docs/results.md#variable-length-calibration)时，可加 `--one-module-at-a-time`，避免剩余显存影响分批方式。
 
-按需加载 7B 模型时，Factor GPTQ 的系统内存峰值为 19.61 GiB。我们还在 Windows 上单独测了[进程的专用显存用量](docs/results.md#dedicated-gpu-memory-on-windows)。算上 PyTorch 预留的显存和 CUDA 上下文等开销，常规 GPTQ 最高占用 9,087 MiB，Factor GPTQ 最高占用 4,837 MiB。显存紧张时，可以[给 PyTorch 设置分配上限](integrations/llmcompressor/README.md#limiting-the-cuda-allocator)。
+五个模型中有四个在两组 WikiText-2 文本上都通过了[困惑度测试](docs/results.md#perplexity)。[Pythia-160m](docs/results.md#pythia-160m) 的困惑度比常规 GPTQ 分别高了 0.67% 和 1.17%。两组增幅的单侧 95% 置信上限分别为 2.54% 和 2.28%，都没能确认增幅在 1% 以内。
 
-评测困惑度时，`benchmarks/model.py` 默认将整个模型加载到 GPU。加上 [`--offload-eval`](benchmarks/README.md#scoring-with-cpu-offload) 后，脚本逐层加载权重。以 Factor GPTQ 导出的 7B 模型为例，评测时的显存分配峰值从 15.81 GiB 降至 1.43 GiB，耗时从 14.16 秒增加到 34.39 秒。
-
-在 [RTX 3080 10 GB](docs/results.md#rtx-3080) 上按需加载 Qwen2.5-7B，常规 GPTQ 的校准和量化耗时为 94.26 秒，Factor GPTQ 为 40.95 秒。我们用另一个进程占用部分显存，只留 **3,070 MiB**。Factor GPTQ 仍能完成量化和导出，重新加载后跑完了全部 120 个评测窗口。评测进程最多占用 19.85 GiB 系统内存。
-
-用 32 条等长样本校准时（每条 256 个 token），导出的 7 个文件和 73,608 个预测位置的损失都与显存充足时一致。
-
-换用[长度不一的文本](docs/results.md#variable-length-calibration)后，LLM Compressor 根据剩余显存调整了分批方式，导出的权重也随之变化。给 `examples/compress.py` 加上 `--one-module-at-a-time`，每次只量化一个模块，剩余显存为 3,070 和 4,094 MiB 时导出的文件就完全一致了。
-
-运行基准测试时，可以用 `--factor-only` 跳过常规 GPTQ 对照。
-
-```sh
-python benchmarks/model.py qwen25-7b --download --low-vram --offload-eval --factor-only --out runs/qwen7b-factor
-```
-
-[困惑度评测](docs/results.md#perplexity)以常规 GPTQ 为基准，要求困惑度相对增幅的单侧 95% 置信上限不超过 1%。Qwen2.5-7B、Qwen3-4B、Qwen2.5-0.5B 和 SmolLM2-1.7B 通过了两组测试，Pythia-160m 两组都未通过。
+## 复现结果
 
 ```sh
 python -m pip install ".[test,bench]"
 python -m pytest -q
-python benchmarks/linear.py --device cpu   # 单层基准测试
-python benchmarks/replay.py                # 复算最初四个模型的结果
-python benchmarks/replay.py --low-vram     # 比较五个模型在两种权重加载方式下的结果
-python benchmarks/replay.py --historical   # 五款 GPU 的历史结果（含写回优化）
+python benchmarks/replay.py --low-vram
 ```
+
+`replay.py` 在 CPU 上复算仓库里保存的结果。要重新量化和评测模型，见[复现说明](benchmarks/README.md)。显存不足时，可以[逐层加载权重评测](benchmarks/README.md#scoring-with-cpu-offload)，也可以加 `--factor-only` 跳过常规 GPTQ 对照。
+
+## 许可证
+
+本项目的原创代码采用 [MIT 许可证](LICENSE)。来自 LLM Compressor 的代码以及测试用的模型和数据集各自沿用[原有许可条款](docs/provenance.md#licensing)。

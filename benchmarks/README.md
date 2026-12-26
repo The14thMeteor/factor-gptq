@@ -2,11 +2,14 @@
 
 [Experimental protocol](PROTOCOL.md) · [Results](../docs/results.md)
 
-Run all commands from the repository root.
+Run these commands from the repository root. You can [check the published
+numbers](#replay-the-saved-runs) on CPU or [repeat the conversions](#quantize-and-evaluate-full-models)
+on a CUDA GPU.
 
 ## Replay the saved runs
 
-Replay runs offline on CPU with NumPy.
+To recompute perplexity and its confidence bounds from the saved article
+losses, all you need is NumPy.
 
 ```sh
 python -m pip install "numpy>=1.24"
@@ -16,25 +19,31 @@ python benchmarks/replay.py --historical
 python benchmarks/replay.py results/2026-12-21-refit-bf16/qwen25-7b.json.gz
 ```
 
-The default command reads the [four model reports and writeback checks](../results/2026-12-19).
-`--low-vram` compares [GPU and CPU weight placement](OFFLOAD.md) for both
-methods on five models. It compares the recorded SHA-256 hashes of the
-weight files, tensor hashes, model configurations and per-article losses.
-It also checks the [offloaded scoring runs](../docs/results.md#scoring-with-cpu-offload)
-and the original four model reports.
-`--historical` reads the [earlier four-model and five-GPU runs](data/historical.json.gz).
+| Command option | What it checks |
+| --- | --- |
+| No option | The [original four models and writeback results](../results/2026-12-19) |
+| `--low-vram` | The same checks plus [weight placement](OFFLOAD.md) on five models and [scoring with CPU offload](../docs/results.md#scoring-with-cpu-offload) |
+| `--historical` | [Earlier runs on five GPUs](data/historical.json.gz) |
+| A report path | The runs in that file, including the optional [scale refit](#scale-refitting) |
 
-Each line gives the perplexity ratio to the baseline and its one-sided
-95% upper confidence bound in brackets. The first pair is for `official`,
-the second for `reserved`. The baseline is dense GPTQ except in
-[scale refitting](#scale-refitting) runs. Here is the Pythia-160m result.
+The weight placement check compares hashes of the files and tensors,
+model configurations and per-article losses.
+
+For example, Pythia-160m produced this line. Each ratio compares
+perplexity with the baseline, followed by the one-sided 95% upper bound
+in brackets. The first pair is for `official` and the second for `reserved`.
 
 ```text
 wide                    1.00668 [1.02540]  1.01170 [1.02278]  FAIL
 ```
 
-`FAIL` means at least one upper bound exceeds 1.01. Replay raises an
-exception if the recomputed values disagree with the report.
+`FAIL` means at least one upper bound exceeds 1.01. Here the increase on
+`official` was 0.67%, but the upper bound was 2.54%. See the [Pythia
+comparison](../docs/results.md#pythia-160m) for both sets. A mismatch
+between the saved and recomputed results raises an exception.
+
+Dense GPTQ is the baseline for the main comparison. For scale refitting,
+the baseline is Factor GPTQ with the original group scales.
 
 ## Benchmark a single layer
 
@@ -111,10 +120,11 @@ include the checks. Use the original run for performance comparisons.
 
 ## Quantize and evaluate full models
 
-Use the [patched LLM Compressor](../integrations/llmcompressor/README.md)
-environment and a BF16-capable CUDA GPU. `--download` fetches the pinned
-checkpoint and WikiText-2 files. Use a new `--out` directory and allow
-several gigabytes for inputs and exports.
+Install the [LLM Compressor patch](../integrations/llmcompressor/README.md)
+and use a CUDA GPU with BF16 support. `--download` fetches the pinned
+checkpoint and WikiText-2 files. Use a new `--out` directory for each
+run. If both the full model and the dense baseline exceed GPU memory,
+[start with a Factor GPTQ run using CPU offload](#scoring-with-cpu-offload).
 
 ```sh
 python benchmarks/model.py qwen3 --download --warm-runs 3 --out runs/qwen3
@@ -200,8 +210,8 @@ python results/2026-12-21-head/datafree.py ./Qwen2.5-7B runs/datafree-7b 2048
 ```
 
 To reproduce the [3 GiB Factor GPTQ run](../docs/results.md#factor-gptq-with-the-standard-pipeline),
-install the Factor GPTQ patch and both optional patches. Use the default
-allocator. `--standard-offload` loads the model on CPU and stages weights
+install the Factor GPTQ patch and both optional patches. Leave
+`PYTORCH_ALLOC_CONF` unset and set the 3 GiB limit on the command line. `--standard-offload` loads the model on CPU and stages weights
 in pinned memory. It keeps the default subgraphs and saves via `oneshot`.
 
 ```sh
@@ -317,8 +327,11 @@ temporary and must match it in tensor names, shapes, dtypes and bytes.
 | `report.json` | Conversion measurements, article sums and paired statistics for replay |
 
 Scoring uses teacher forcing and skips each window's first token.
-For Pythia, Transformers renames `embed_out` to `lm_head`. When needed,
-the worker adjusts the ignore list in memory during reload.
+The benchmark retains the original Pythia recipe so that its results
+remain comparable. The worker maps `embed_out` to `lm_head` in the
+ignore list at load time. The [standalone export example](../examples/compress.py)
+lists the target layers explicitly, so its [Pythia checkpoints](../docs/results.md#checkpoint-loading)
+load without that adjustment.
 
 ## Historical archive
 
@@ -333,6 +346,6 @@ the worker adjusts the ignore list in memory during reload.
 In each `seconds` array the four values are `load`, `setup`, `quantize`
 and `export`, in that order. Historical timings include all four phases.
 Current timings cover only `quantize` (calibration and quantization).
-Both exclude the first run from warm medians. To rebuild the older code,
+Both exclude the first run when computing median warm times. To rebuild the older code,
 use the [historical revisions](../docs/provenance.md) and their original
 environments.

@@ -1,101 +1,25 @@
 # Benchmark results
 
-On an RTX 5090, Factor GPTQ reduced peak allocation during conversion
-by 4.44 GiB on Qwen2.5-7B and 1.03 GiB on Qwen3-4B-Instruct-2507.
-The absolute differences were nearly identical with and without CPU
-offload.
+On an RTX 5090, Factor GPTQ reduced peak GPU memory allocated by PyTorch
+by **4.44 GiB on Qwen2.5-7B** and **1.03 GiB on Qwen3-4B**. The savings
+were similar whether the weights stayed on GPU or moved between CPU and
+GPU. Four of five models met the [perplexity criterion](#perplexity).
+[Pythia-160m](#pythia-160m) was the exception.
 
-## Scale refitting
-
-We [refit the group scales](algorithm.md#refitting-group-scales) once per
-factored MLP output projection. The baseline here is Factor GPTQ with
-the same inputs, observer, rank and batching. Both runs use CPU offload
-for conversion and scoring on one RTX 5090, with a 3,072 MiB PyTorch
-allocator limit. This limit excludes the CUDA context.
-
-On Qwen2.5-7B the median calibration and quantization time rose from
-36.36 to 38.04 s (+4.6%) across three warm runs per method. Load through
-export took 44.01 and 45.60 s. Both runs peaked at 2,205.7 MiB allocated
-and 2,874 MiB reserved. Each made 960 calibration and 960 propagation
-subgraph calls. The new step needed no additional forward or backward
-passes. The weight file stayed at 5,545,344,064 bytes.
-
-| Model | Layers refitted | Peak MiB, off → on | Official PPL, off → on | Reserved PPL, off → on |
-| --- | ---: | ---: | ---: | ---: |
-| [Qwen2.5-7B](../results/2026-12-21-refit-bf16/qwen25-7b.json.gz) | 28 | 2,205.7 → 2,205.7 | 8.211 → 8.190 | 9.073 → 9.033 |
-| [Qwen2.5-0.5B](../results/2026-12-21-refit-bf16/qwen25.json.gz) | 24 | 294.6 → 294.6 | 15.523 → 15.403 | 18.133 → 17.981 |
-| [SmolLM2-1.7B](../results/2026-12-21-refit-bf16/smol.json.gz) | 24 | 664.7 → 664.7 | 9.770 → 9.723 | 11.151 → 11.146 |
-| [Pythia-160m](../results/2026-12-21-refit-bf16/pythia.json.gz) | 12 | 107.9 → 108.3 | 61.867 → 63.235 | 70.134 → 70.709 |
-
-The [protocol](../benchmarks/REFIT.md) requires a one-sided 95% upper
-bound of at most 1.01 on each perplexity ratio. Brackets give the upper
-bound from 10,000 paired article resamples. These are the same WikiText-2
-windows used in earlier regression tests.
-
-| Model | Official ratio [upper] | Reserved ratio [upper] | Both ≤ 1.01 |
-| --- | ---: | ---: | --- |
-| Qwen2.5-7B | 0.99744 [1.00034] | 0.99566 [0.99789] | Yes |
-| Qwen2.5-0.5B | 0.99228 [0.99734] | 0.99160 [0.99407] | Yes |
-| SmolLM2-1.7B | 0.99518 [0.99838] | 0.99955 [1.00262] | Yes |
-| Pythia-160m | 1.02211 [1.04485] | 1.00820 [1.01939] | No |
-
-Pythia missed both bounds. Refitting is off by default. These checks
-measure perplexity and conversion cost. A lower perplexity does not
-guarantee more correct answers.
-
-All four pairs reloaded successfully, with the same number of calls,
-batch boundaries, tensor layouts and file sizes. No layer fell back to
-round-to-nearest. In the first block only the output projection scales
-changed. In Qwen2.5-7B the different outputs then changed packed weights
-in 189 later projections. See the [export checks](../results/2026-12-21-refit-bf16/checks.json)
-and [replay commands](../benchmarks/README.md#scale-refitting).
-
-An [FP64 check](../results/2026-12-21-refit-bf16/README.md#local-reconstruction-error)
-found that rounding the dequantized weights to BF16 reversed a small
-improvement in 82 of 180,224 output rows in the initial run. With the
-additional check on rounded weights, none of the 180,224 rows had higher
-local error. All 88 fitted layers preserved their INT4 codes during the
-fit. The check ran separately from the conversion timings.
-
-### Last-word prediction
-
-We scored the same 4,858 [LAMBADA validation examples](../results/2026-12-21-refit-bf16/lambada/README.md)
-with the original BF16 model and the two exports. KL measures how closely
-each export matches the original distribution at the answer positions.
-An answer counts as correct only if every token ranks first given the
-reference prefix.
-
-| Model | Mean KL in nats, off → on | Correct, off → on | Gained | Lost |
-| --- | ---: | ---: | ---: | ---: |
-| Qwen2.5-7B | 0.05981 → 0.05700 | 3,208 → 3,190 | 144 | 162 |
-| Qwen2.5-0.5B | 0.14121 → 0.14159 | 1,985 → 1,945 | 178 | 218 |
-| SmolLM2-1.7B | 0.07993 → 0.08141 | 2,767 → 2,765 | 210 | 212 |
-| Pythia-160m | 1.06201 → 1.05103 | 248 → 290 | 147 | 105 |
-
-On Qwen2.5-7B, mean KL fell by 4.70%. Accuracy changed by −0.37
-percentage points, with a paired 95% bootstrap interval of [−1.09, +0.33].
-Refitting gained a net 24 answers on items the original got right and
-lost a net 42 on items it got wrong. The interval includes zero.
-
-### Additional articles
-
-On [71 previously unused WikiText-2 articles](../results/2026-12-21-refit-bf16/fresh/README.md),
-Qwen2.5-7B perplexity went from 9.861 to 9.839. The ratio was 0.99768
-with a one-sided 95% upper bound of 1.00021. Correct next-token
-predictions rose from 18,839 to 18,869 out of 36,281. In 39 positions
-the refit reduced KL by more than 0.000001 nat but changed a correct
-prediction to an error. At those positions the original model was
-also correct and none of the three models tied the correct token
-with its strongest competitor.
+[Memory and time](#weight-placement) · [Perplexity](#perplexity) ·
+[RTX 3080](#rtx-3080) · [Scale refitting](#scale-refitting) ·
+[Output projection](#output-projection) · [Reproduction guide](../benchmarks/README.md)
 
 ## Weight placement
 
-The [placement experiment](../benchmarks/OFFLOAD.md) compares the same
-two algorithms with and without `--low-vram`. Both use the same W4A16
-recipe, `imatrix_mse` observer and 32 calibration windows. The writeback
-patch is absent. Only the MLP output projections use `rank=128`.
-Memory figures are maxima across all conversion runs from loading through
-export. Times are medians of three warm runs unless otherwise noted.
+We [ran both methods](../benchmarks/OFFLOAD.md) with GPU-resident weights
+and with `--low-vram`. The W4A16 recipe, `imatrix_mse` observer and 32
+calibration windows were the same throughout. Factor GPTQ used `rank=128`
+only for the MLP down projections. These runs exclude the separate
+[writeback patch](#writeback-optimization).
+
+Memory columns give the highest reading from loading through export
+across all runs. Times are medians of three warm runs unless noted.
 
 ### Qwen2.5-7B
 
@@ -233,6 +157,304 @@ decoder block. It finished at 4,096 MiB and, with the writeback patch,
 at 3,072 MiB. All seven files from each successful export matched the
 uncapped export for the same text. We did not score these additional
 exports.
+
+## Perplexity
+
+We calibrated on 32 WikiText-2 training articles (256 tokens each), then
+reloaded the compressed models and scored the same two sets as in the
+[original experiment](provenance.md).
+
+- `official` uses 12 validation and 12 test articles, 1,024 tokens each.
+- `reserved` uses 96 other training articles, 512 tokens each.
+
+The ratio is Factor GPTQ perplexity divided by dense GPTQ perplexity.
+The [protocol](../benchmarks/PROTOCOL.md) requires a one-sided 95% upper
+confidence bound of **1.01** or less on each set. Each bound uses 10,000
+paired bootstrap samples of articles.
+
+| Model | Official ratio | Upper bound | Reserved ratio | Upper bound | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Qwen2.5-7B | 0.99335 | 0.99683 | 0.98833 | 0.99134 | Pass |
+| Qwen3-4B-Instruct-2507 | 0.98894 | 0.99441 | 0.99146 | 0.99534 | Pass |
+| Qwen2.5-0.5B | 0.99516 | 1.00070 | 0.99685 | 1.00016 | Pass |
+| SmolLM2-1.7B | 0.98638 | 0.99158 | 0.98509 | 0.98891 | Pass |
+| Pythia-160m | 1.00668 | 1.02540 | 1.01170 | 1.02278 | **Fail** |
+
+### Pythia-160m
+
+Only the 12 MLP down projections used the approximation. The other 36
+linear layers used dense GPTQ. The [saved article scores](../results/2026-12-20/pythia-offload.json.gz)
+show where the 1% limit came into play.
+
+| WikiText-2 set | Dense PPL | Factor PPL | Change | Articles with higher loss | Two-sided 95% interval for the change |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Official | 61.457 | 61.867 | +0.67% | 14/24 | −1.50% to +2.91% |
+| Reserved | 69.324 | 70.134 | +1.17% | 52/96 | −0.13% to +2.52% |
+
+On the official split, the measured increase was below 1%, but the
+one-sided upper bound was 2.54%. On the reserved split, even the point
+estimate exceeded 1%. Both two-sided intervals include zero. The data
+leave open both a small improvement and a loss larger than 1%.
+
+In the [earlier comparison](../benchmarks/README.md#historical-archive),
+using rank 128 for all 48 linear layers raised perplexity by 4.63% and
+5.24%. Moving weights to CPU between blocks reproduced the same tensors
+and losses for each method. The runs do not isolate which layers or
+approximation errors account for Pythia's sensitivity. Use `--dense`
+for Pythia-160m if the 1% limit matters.
+
+The [output head naming issue](#checkpoint-loading) affected how
+Transformers loaded the model. The results above use a correctly loaded
+checkpoint for each method.
+
+### Scoring with CPU offload
+
+We [rescored each of the ten checkpoints](../results/2026-12-20/scoring.json.gz)
+from the CPU-offloaded conversions. The original scorer kept the model on GPU.
+The first offload implementation (`43bdcc0`) transferred weights for every
+article. [`--offload-eval`](../benchmarks/README.md#scoring-with-cpu-offload)
+now runs each block on all 120 articles before loading the next block.
+It keeps intermediate activations on CPU and computes cross-entropy in
+chunks of 64 tokens.
+
+Both offload implementations reproduced all 736,080 token losses, the
+article sums and the confidence bounds, including both Pythia failures.
+Each used a 4 GiB PyTorch allocator limit on the RTX 5090. The table covers
+the five Factor GPTQ exports. Each time comes from a single scoring run,
+including decompression and excluding checkpoint loading.
+
+| Model | Allocated, resident | Allocated, layerwise | Reserved, layerwise | Resident | Offload per article | Layerwise |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Qwen2.5-7B | 16,189.5 MiB | 1,465.3 MiB | 1,992 MiB | 14.16 s | 215.34 s | 34.39 s |
+| Qwen3-4B-Instruct-2507 | 9,292.9 MiB | 1,160.9 MiB | 1,320 MiB | 8.84 s | 132.68 s | 34.36 s |
+| Qwen2.5-0.5B | 2,469.6 MiB | 668.2 MiB | 890 MiB | 18.32 s | 39.64 s | 24.60 s |
+| SmolLM2-1.7B | 3,800.3 MiB | 356.0 MiB | 432 MiB | 15.55 s | 72.33 s | 24.98 s |
+| Pythia-160m | 839.2 MiB | 233.3 MiB | 298 MiB | 10.50 s | 22.48 s | 19.09 s |
+
+The 7B process used up to 16.44 GiB of host memory during layerwise
+evaluation. On Qwen3-4B, scoring required more GPU memory than the
+918.6 MiB used during conversion.
+
+## RTX 3080
+
+We quantized and scored Qwen2.5-7B on a 10 GB RTX 3080 with as little
+as **3,070 MiB free** at launch.
+A second process held a CUDA allocation from before model loading until
+after scoring. The card had 9,876 MiB free before that allocation.
+This tests a memory budget on Ampere. A physical 4 GB card may have
+different driver overhead and BF16 support.
+
+We calibrated on 32 windows of 256 tokens. With `--low-vram`,
+`--offload-eval` and `--factor-only`, the benchmark packed all 196
+target layers without falling back to round-to-nearest. It wrote the
+checkpoint, verified the tensor hashes in a fresh process and scored
+all 73,608 predictions from 120 windows. We used the factor patch alone
+and the default PyTorch allocator.
+
+| Free at launch | Phase | PyTorch allocated | PyTorch reserved | Additional GPU memory | Peak worker RSS |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| [4,094 MiB](../results/2026-12-21/factor-4096.json.gz) | Load through export | 2,180.8 MiB | 2,894 MiB | 3,207.1 MiB | 13.19 GiB |
+| 4,094 MiB | Reload and score | 1,441.4 MiB | 1,992 MiB | 2,285.1 MiB | 19.91 GiB |
+| [3,070 MiB](../results/2026-12-21/factor-3072.json.gz) | Load through export | 1,590.2 MiB | 2,366 MiB | 2,679.1 MiB | 13.19 GiB |
+| 3,070 MiB | Reload and score | 1,441.4 MiB | 1,992 MiB | 2,285.1 MiB | 19.85 GiB |
+
+We sampled device-wide free memory with NVML about every 20 ms.
+The additional GPU memory is the largest observed drop from the initial
+free memory. Samples can miss short peaks. The scoring worker resets
+PyTorch's peak counters after reload. NVML also covers the reload.
+The Linux instance had a 40 GiB host memory limit.
+
+With 3,070 MiB free, the benchmark took 176.35 s from launch to exit.
+Loading through export took 46.07 s. Scoring took 42.49 s after reload.
+The remaining time includes input verification, worker startup, checkpoint
+hashing and reload. The run made 960 subgraph calls for calibration,
+960 for propagation and 3,600 for scoring.
+
+With 4,094 MiB available, dense GPTQ ran out of memory in the
+first decoder block. During calibration, the matrix product for
+`down_proj` needed a 1.34 GiB temporary and only 1.30 GiB was free.
+This result applies to the [pinned implementation](../integrations/llmcompressor/README.md)
+and its default batching.
+
+With [the full card available](../results/2026-12-21/paired-full.json.gz),
+both methods finished. The sampled conversion peaks were 8,762 MiB
+for dense GPTQ and 4,250 MiB for Factor GPTQ. The automatic batch
+planner grouped `gate_proj` and `up_proj` together in all 28 blocks
+with the full card available, in one block with 4,094 MiB free and in
+none with 3,070 MiB free. All seven exported files and all 73,608 token
+losses matched across the three Factor GPTQ runs.
+
+We repeated the [full-card comparison](../results/2026-12-21/paired-warm.json.gz)
+with one cold and three warm conversions per method, alternating the order.
+The table gives medians and ranges for the three warm conversions.
+Calibration and quantization took 56.6% less time with Factor GPTQ.
+
+| Phase | Dense GPTQ | Factor GPTQ |
+| --- | ---: | ---: |
+| Calibration and quantization | 94.26 s (93.86–94.39) | 40.95 s (40.93–41.17) |
+| Load through export | 98.60 s (98.19–99.06) | 45.72 s (44.75–45.85) |
+
+Both timings exclude checkpoint verification, reload and scoring.
+Peak GPU allocation in each warm conversion was 6,728.6 MiB for dense
+GPTQ and 2,181.8 MiB for Factor GPTQ.
+
+| WikiText-2 panel | Dense PPL | Factor PPL | Ratio | One-sided 95% upper bound |
+| --- | ---: | ---: | ---: | ---: |
+| Official | 8.25649 | 8.21003 | 0.99437 | 0.99814 |
+| Reserved | 9.15440 | 9.04876 | 0.98846 | 0.99188 |
+
+The RTX 3080 and RTX 5090 produced different quantized tensors.
+Each [paired comparison](#perplexity) uses a dense baseline from
+the same GPU.
+
+### Writeback and the output layer
+
+We repeated the conversion with the separate [writeback
+patch](#writeback-optimization). It reduced peak allocation, but the
+allocator retained more memory. The sampled device peak rose in both
+cases. All runs used the same checkpoint and calibration windows.
+
+| Free at launch | Change to Factor GPTQ | PyTorch allocated | PyTorch reserved | Additional GPU memory |
+| ---: | --- | ---: | ---: | ---: |
+| 4,094 MiB | [Writeback](../results/2026-12-21/writeback-4096.json.gz) | 1,629.4 MiB | 3,452 MiB | 3,765.1 MiB |
+| 3,070 MiB | [Writeback](../results/2026-12-21/writeback-3072.json.gz) | 1,315.1 MiB | 2,676 MiB | 2,989.1 MiB |
+| 3,070 MiB | [Writeback and output layer on CPU during calibration](../results/2026-12-21/head-3072.json.gz) | 1,315.1 MiB | 1,636 MiB | 1,949.1 MiB |
+
+The last row is an exploratory check. During calibration, LLM Compressor
+uses a [shape-only forward pass](https://github.com/vllm-project/llm-compressor/blob/6bb3b356bc3e71237e5aa63653a4122aba69d22d/src/llmcompressor/utils/helpers.py#L221-L251)
+for the output projection. Our recipe leaves this layer unquantized.
+Keeping its 152,064 × 3,584 BF16 weight on CPU saved 1,040 MiB at the
+sampled peak. Scoring still used the output layer on GPU and peaked at
+2,285.1 MiB.
+
+We [repeated the change](../results/2026-12-21/head-full.json.gz) on the
+unrestricted card without the writeback patch. The sampled conversion
+peak fell by the same amount, from 4,250 to 3,210 MiB. Peak PyTorch
+allocation stayed at 2,181.8 MiB. Both output-layer experiments preserved
+all seven files and every token loss. These RTX 3080 runs used an
+untied, unquantized output projection. The [subsequent RTX 5090
+tests](#output-projection) also cover models with shared embeddings.
+
+![Sampled memory during conversion with writeback. Keeping the output layer on CPU removes the 1,040 MiB increase at 47 seconds.](../results/2026-12-21/output-head.svg)
+
+### Variable-length calibration
+
+We also ran the [export example](../examples/compress.py) on 32 lines
+of text, each 247–256 tokens long. Both memory budgets worked without
+the writeback patch. The two exports had different weights. We reloaded
+each with 3,070 MiB free and scored the same 120 windows.
+
+| Free at export | Additional GPU memory | Official PPL | Reserved PPL |
+| ---: | ---: | ---: | ---: |
+| 4,094 MiB | 3,491.1 MiB | 8.23875 | 9.09869 |
+| 3,070 MiB | 2,693.1 MiB | 8.23056 | 9.09461 |
+
+Perplexity differed by less than 0.1% on each panel, even though
+73,604 of 73,608 token losses changed. Both exports used the same text.
+Its token IDs differ from the fixed windows used above.
+
+LLM Compressor [groups compatible modules](https://github.com/vllm-project/llm-compressor/blob/6bb3b356bc3e71237e5aa63653a4122aba69d22d/src/llmcompressor/modifiers/gptq/helpers.py)
+according to available memory. It quantized `k_proj` and `v_proj` together
+in 28 blocks with 4,094 MiB free and in four blocks with 3,070 MiB free.
+The first difference was in `model.layers.17.self_attn.v_proj`.
+Only 18 of its 1,835,008 four-bit weights changed. All seven projections
+in each of the next ten blocks had different packed weights.
+
+With 4,094 MiB free, splitting just that K/V pair reproduced the change
+in `v_proj`, a layer that uses dense GPTQ. Later layers still differed.
+Replaying all 191 batches from the 3,070 MiB run reproduced all seven
+exported files. This isolates the effect of module grouping on this example.
+
+For a simpler control we set `batched_quantization=1` at both budgets.
+The files matched across budgets. The weights also matched the original
+3,070 MiB run. Only `recipe.yaml` differed from that run. The
+[export example](../integrations/llmcompressor/README.md#module-batching)
+exposes this setting as `--one-module-at-a-time`.
+
+[Reproduction commands and memory traces](../results/2026-12-21/README.md)
+
+## Scale refitting
+
+We [refit the group scales](algorithm.md#refitting-group-scales) once per
+factored MLP output projection. The baseline here is Factor GPTQ with
+the same inputs, observer, rank and batching. Both runs use CPU offload
+for conversion and scoring on one RTX 5090, with a 3,072 MiB PyTorch
+allocator limit. This limit excludes the CUDA context.
+
+On Qwen2.5-7B the median calibration and quantization time rose from
+36.36 to 38.04 s (+4.6%) across three warm runs per method. Load through
+export took 44.01 and 45.60 s. Both runs peaked at 2,205.7 MiB allocated
+and 2,874 MiB reserved. Each made 960 calibration and 960 propagation
+subgraph calls. The new step needed no additional forward or backward
+passes. The weight file stayed at 5,545,344,064 bytes.
+
+| Model | Layers refitted | Peak MiB, off → on | Official PPL, off → on | Reserved PPL, off → on |
+| --- | ---: | ---: | ---: | ---: |
+| [Qwen2.5-7B](../results/2026-12-21-refit-bf16/qwen25-7b.json.gz) | 28 | 2,205.7 → 2,205.7 | 8.211 → 8.190 | 9.073 → 9.033 |
+| [Qwen2.5-0.5B](../results/2026-12-21-refit-bf16/qwen25.json.gz) | 24 | 294.6 → 294.6 | 15.523 → 15.403 | 18.133 → 17.981 |
+| [SmolLM2-1.7B](../results/2026-12-21-refit-bf16/smol.json.gz) | 24 | 664.7 → 664.7 | 9.770 → 9.723 | 11.151 → 11.146 |
+| [Pythia-160m](../results/2026-12-21-refit-bf16/pythia.json.gz) | 12 | 107.9 → 108.3 | 61.867 → 63.235 | 70.134 → 70.709 |
+
+The [protocol](../benchmarks/REFIT.md) requires a one-sided 95% upper
+bound of at most 1.01 on each perplexity ratio. Brackets give the upper
+bound from 10,000 paired article resamples. These are the same WikiText-2
+windows used in earlier regression tests.
+
+| Model | Official ratio [upper] | Reserved ratio [upper] | Both ≤ 1.01 |
+| --- | ---: | ---: | --- |
+| Qwen2.5-7B | 0.99744 [1.00034] | 0.99566 [0.99789] | Yes |
+| Qwen2.5-0.5B | 0.99228 [0.99734] | 0.99160 [0.99407] | Yes |
+| SmolLM2-1.7B | 0.99518 [0.99838] | 0.99955 [1.00262] | Yes |
+| Pythia-160m | 1.02211 [1.04485] | 1.00820 [1.01939] | No |
+
+On Pythia-160m, refitting reduced the local reconstruction error by
+0.75% but increased perplexity on both sets. Refitting is off by default.
+
+All four pairs reloaded successfully, with the same number of calls,
+batch boundaries, tensor layouts and file sizes. No layer fell back to
+round-to-nearest. In the first block only the output projection scales
+changed. In Qwen2.5-7B the different outputs then changed packed weights
+in 189 later projections. See the [export checks](../results/2026-12-21-refit-bf16/checks.json)
+and [replay commands](../benchmarks/README.md#scale-refitting).
+
+An [FP64 check](../results/2026-12-21-refit-bf16/README.md#local-reconstruction-error)
+found that rounding the dequantized weights to BF16 reversed a small
+improvement in 82 of 180,224 output rows in the initial run. With the
+additional check on rounded weights, none of the 180,224 rows had higher
+local error. All 88 fitted layers preserved their INT4 codes during the
+fit. The check ran separately from the conversion timings.
+
+### Last-word prediction
+
+We scored the same 4,858 [LAMBADA validation examples](../results/2026-12-21-refit-bf16/lambada/README.md)
+with the original BF16 model and the two exports. KL measures how closely
+each export matches the original distribution at the answer positions.
+An answer counts as correct only if every token ranks first given the
+reference prefix.
+
+| Model | Mean KL in nats, off → on | Correct, off → on | Gained | Lost |
+| --- | ---: | ---: | ---: | ---: |
+| Qwen2.5-7B | 0.05981 → 0.05700 | 3,208 → 3,190 | 144 | 162 |
+| Qwen2.5-0.5B | 0.14121 → 0.14159 | 1,985 → 1,945 | 178 | 218 |
+| SmolLM2-1.7B | 0.07993 → 0.08141 | 2,767 → 2,765 | 210 | 212 |
+| Pythia-160m | 1.06201 → 1.05103 | 248 → 290 | 147 | 105 |
+
+On Qwen2.5-7B, mean KL fell by 4.70%, but the model answered 18 fewer
+items correctly. It gained 24 correct answers on balance where the
+original BF16 model was right and lost 42 where the original was wrong.
+The accuracy change was −0.37 percentage points. Its paired 95%
+bootstrap interval ranged from −1.09 to +0.33 points.
+
+### Additional articles
+
+On [71 previously unused WikiText-2 articles](../results/2026-12-21-refit-bf16/fresh/README.md),
+Qwen2.5-7B perplexity went from 9.861 to 9.839. The ratio was 0.99768
+with a one-sided 95% upper bound of 1.00021. Correct next-token
+predictions rose from 18,839 to 18,869 out of 36,281. In 39 positions
+the refit reduced KL by more than 0.000001 nat but changed a correct
+prediction to an error. At those positions the original model was
+also correct and none of the three models tied the correct token
+with its strongest competitor.
 
 ## Output projection
 
@@ -453,230 +675,6 @@ unchanged. These checks did not exercise multi-GPU execution.
 · [Additional checks](../results/2026-12-21-head/checks.json)
 · [Reproduction](../benchmarks/README.md#output-projection)
 
-## RTX 3080
-
-We quantized and scored Qwen2.5-7B on a 10 GB RTX 3080 with as little
-as **3,070 MiB free** at launch.
-A second process held a CUDA allocation from before model loading until
-after scoring. The card had 9,876 MiB free before that allocation.
-This tests a memory budget on Ampere. A physical 4 GB card may have
-different driver overhead and BF16 support.
-
-We calibrated on 32 windows of 256 tokens. With `--low-vram`,
-`--offload-eval` and `--factor-only`, the benchmark packed all 196
-target layers without falling back to round-to-nearest. It wrote the
-checkpoint, verified the tensor hashes in a fresh process and scored
-all 73,608 predictions from 120 windows. We used the factor patch alone
-and the default PyTorch allocator.
-
-| Free at launch | Phase | PyTorch allocated | PyTorch reserved | Additional GPU memory | Peak worker RSS |
-| ---: | --- | ---: | ---: | ---: | ---: |
-| [4,094 MiB](../results/2026-12-21/factor-4096.json.gz) | Load through export | 2,180.8 MiB | 2,894 MiB | 3,207.1 MiB | 13.19 GiB |
-| 4,094 MiB | Reload and score | 1,441.4 MiB | 1,992 MiB | 2,285.1 MiB | 19.91 GiB |
-| [3,070 MiB](../results/2026-12-21/factor-3072.json.gz) | Load through export | 1,590.2 MiB | 2,366 MiB | 2,679.1 MiB | 13.19 GiB |
-| 3,070 MiB | Reload and score | 1,441.4 MiB | 1,992 MiB | 2,285.1 MiB | 19.85 GiB |
-
-We sampled device-wide free memory with NVML about every 20 ms.
-The additional GPU memory is the largest observed drop from the initial
-free memory. Samples can miss short peaks. The scoring worker resets
-PyTorch's peak counters after reload. NVML also covers the reload.
-The Linux instance had a 40 GiB host memory limit.
-
-With 3,070 MiB free, the benchmark took 176.35 s from launch to exit.
-Loading through export took 46.07 s. Scoring took 42.49 s after reload.
-The remaining time includes input verification, worker startup, checkpoint
-hashing and reload. The run made 960 subgraph calls for calibration,
-960 for propagation and 3,600 for scoring.
-
-With 4,094 MiB available, dense GPTQ ran out of memory in the
-first decoder block. During calibration, the matrix product for
-`down_proj` needed a 1.34 GiB temporary and only 1.30 GiB was free.
-This result applies to the [pinned implementation](../integrations/llmcompressor/README.md)
-and its default batching.
-
-With [the full card available](../results/2026-12-21/paired-full.json.gz),
-both methods finished. The sampled conversion peaks were 8,762 MiB
-for dense GPTQ and 4,250 MiB for Factor GPTQ. The automatic batch
-planner grouped `gate_proj` and `up_proj` together in all 28 blocks
-with the full card available, in one block with 4,094 MiB free and in
-none with 3,070 MiB free. All seven exported files and all 73,608 token
-losses matched across the three Factor GPTQ runs.
-
-We repeated the [full-card comparison](../results/2026-12-21/paired-warm.json.gz)
-with one cold and three warm conversions per method, alternating the order.
-The table gives medians and ranges for the three warm conversions.
-Calibration and quantization took 56.6% less time with Factor GPTQ.
-
-| Phase | Dense GPTQ | Factor GPTQ |
-| --- | ---: | ---: |
-| Calibration and quantization | 94.26 s (93.86–94.39) | 40.95 s (40.93–41.17) |
-| Load through export | 98.60 s (98.19–99.06) | 45.72 s (44.75–45.85) |
-
-Both timings exclude checkpoint verification, reload and scoring.
-Peak GPU allocation in each warm conversion was 6,728.6 MiB for dense
-GPTQ and 2,181.8 MiB for Factor GPTQ.
-
-| WikiText-2 panel | Dense PPL | Factor PPL | Ratio | One-sided 95% upper bound |
-| --- | ---: | ---: | ---: | ---: |
-| Official | 8.25649 | 8.21003 | 0.99437 | 0.99814 |
-| Reserved | 9.15440 | 9.04876 | 0.98846 | 0.99188 |
-
-The RTX 3080 and RTX 5090 produced different quantized tensors.
-Each [paired comparison](#perplexity) uses a dense baseline from
-the same GPU.
-
-### Writeback and the output layer
-
-We repeated the conversion with the separate [writeback
-patch](#writeback-optimization). It reduced peak allocation, but the
-allocator retained more memory. The sampled device peak rose in both
-cases. All runs used the same checkpoint and calibration windows.
-
-| Free at launch | Change to Factor GPTQ | PyTorch allocated | PyTorch reserved | Additional GPU memory |
-| ---: | --- | ---: | ---: | ---: |
-| 4,094 MiB | [Writeback](../results/2026-12-21/writeback-4096.json.gz) | 1,629.4 MiB | 3,452 MiB | 3,765.1 MiB |
-| 3,070 MiB | [Writeback](../results/2026-12-21/writeback-3072.json.gz) | 1,315.1 MiB | 2,676 MiB | 2,989.1 MiB |
-| 3,070 MiB | [Writeback and output layer on CPU during calibration](../results/2026-12-21/head-3072.json.gz) | 1,315.1 MiB | 1,636 MiB | 1,949.1 MiB |
-
-The last row is an exploratory check. During calibration, LLM Compressor
-uses a [shape-only forward pass](https://github.com/vllm-project/llm-compressor/blob/6bb3b356bc3e71237e5aa63653a4122aba69d22d/src/llmcompressor/utils/helpers.py#L221-L251)
-for the output projection. Our recipe leaves this layer unquantized.
-Keeping its 152,064 × 3,584 BF16 weight on CPU saved 1,040 MiB at the
-sampled peak. Scoring still used the output layer on GPU and peaked at
-2,285.1 MiB.
-
-We [repeated the change](../results/2026-12-21/head-full.json.gz) on the
-unrestricted card without the writeback patch. The sampled conversion
-peak fell by the same amount, from 4,250 to 3,210 MiB. Peak PyTorch
-allocation stayed at 2,181.8 MiB. Both output-layer experiments preserved
-all seven files and every token loss. These RTX 3080 runs used an
-untied, unquantized output projection. The [subsequent RTX 5090
-tests](#output-projection) also cover models with shared embeddings.
-
-![Sampled memory during conversion with writeback. Keeping the output layer on CPU removes the 1,040 MiB increase at 47 seconds.](../results/2026-12-21/output-head.svg)
-
-### Variable-length calibration
-
-We also ran the [export example](../examples/compress.py) on 32 lines
-of text, each 247–256 tokens long. Both memory budgets worked without
-the writeback patch. The two exports had different weights. We reloaded
-each with 3,070 MiB free and scored the same 120 windows.
-
-| Free at export | Additional GPU memory | Official PPL | Reserved PPL |
-| ---: | ---: | ---: | ---: |
-| 4,094 MiB | 3,491.1 MiB | 8.23875 | 9.09869 |
-| 3,070 MiB | 2,693.1 MiB | 8.23056 | 9.09461 |
-
-Perplexity differed by less than 0.1% on each panel, even though
-73,604 of 73,608 token losses changed. Both exports used the same text.
-Its token IDs differ from the fixed windows used above.
-
-LLM Compressor [groups compatible modules](https://github.com/vllm-project/llm-compressor/blob/6bb3b356bc3e71237e5aa63653a4122aba69d22d/src/llmcompressor/modifiers/gptq/helpers.py)
-according to available memory. It quantized `k_proj` and `v_proj` together
-in 28 blocks with 4,094 MiB free and in four blocks with 3,070 MiB free.
-The first difference was in `model.layers.17.self_attn.v_proj`.
-Only 18 of its 1,835,008 four-bit weights changed. All seven projections
-in each of the next ten blocks had different packed weights.
-
-With 4,094 MiB free, splitting just that K/V pair reproduced the change
-in `v_proj`, a layer that uses dense GPTQ. Later layers still differed.
-Replaying all 191 batches from the 3,070 MiB run reproduced all seven
-exported files. This isolates the effect of module grouping on this example.
-
-For a simpler control we set `batched_quantization=1` at both budgets.
-The files matched across budgets. The weights also matched the original
-3,070 MiB run. Only `recipe.yaml` differed from that run. The
-[export example](../integrations/llmcompressor/README.md#module-batching)
-exposes this setting as `--one-module-at-a-time`.
-
-[Reproduction commands and memory traces](../results/2026-12-21/README.md)
-
-## Original GPU-resident benchmark
-
-Both methods used [LLM Compressor](../integrations/llmcompressor/README.md)
-with W4A16, groups of 128 weights and the default `imatrix_mse` observer.
-With `hessian_rank=128`, the width cutoff selected only the MLP output
-projections. All other targeted layers used dense GPTQ.
-
-| Model and report | Width cutoff | Layers with `rank=128` / total quantized | Dense GPTQ | Factor GPTQ |
-| --- | ---: | ---: | ---: | ---: |
-| [Qwen3-4B-Instruct-2507](../results/2026-12-19/qwen3.json.gz) | 9,728 | 36 / 252 | 9,502.6 MiB | 8,452.5 MiB |
-| [Qwen2.5-0.5B](../results/2026-12-19/qwen25.json.gz) | 4,864 | 24 / 168 | 1,396.1 MiB | 1,105.5 MiB |
-| [SmolLM2-1.7B](../results/2026-12-19/smol.json.gz) | 8,192 | 24 / 168 | 4,519.6 MiB | 3,800.9 MiB |
-| [Pythia-160m](../results/2026-12-19/pythia.json.gz) | 3,072 | 12 / 48 | 511.2 MiB | 386.0 MiB |
-
-For each method we report the maximum of `torch.cuda.max_memory_allocated()`
-across all runs and phases, from loading through export.
-
-## Perplexity
-
-We calibrated on 32 WikiText-2 training articles (256 tokens each), then
-reloaded the compressed models and scored the same two sets as in the
-[original experiment](provenance.md).
-
-- `official` uses 12 validation and 12 test articles, 1,024 tokens each.
-- `reserved` uses 96 other training articles, 512 tokens each.
-
-The ratio is Factor GPTQ perplexity divided by dense GPTQ perplexity.
-The [protocol](../benchmarks/PROTOCOL.md) requires a one-sided 95% upper
-confidence bound of **1.01** or less on each set. Each bound uses 10,000
-paired bootstrap samples of articles.
-
-| Model | Official ratio | Upper bound | Reserved ratio | Upper bound | Result |
-| --- | ---: | ---: | ---: | ---: | --- |
-| Qwen2.5-7B | 0.99335 | 0.99683 | 0.98833 | 0.99134 | Pass |
-| Qwen3-4B-Instruct-2507 | 0.98894 | 0.99441 | 0.99146 | 0.99534 | Pass |
-| Qwen2.5-0.5B | 0.99516 | 1.00070 | 0.99685 | 1.00016 | Pass |
-| SmolLM2-1.7B | 0.98638 | 0.99158 | 0.98509 | 0.98891 | Pass |
-| Pythia-160m | 1.00668 | 1.02540 | 1.01170 | 1.02278 | **Fail** |
-
-Pythia-160m missed the threshold on both sets. On `official` the point
-estimate was below 1.01, but the upper bound reached 1.02540.
-
-### Scoring with CPU offload
-
-We [rescored each of the ten checkpoints](../results/2026-12-20/scoring.json.gz)
-from the CPU-offloaded conversions. The original scorer kept the model on GPU.
-The first offload implementation (`43bdcc0`) transferred weights for every
-article. [`--offload-eval`](../benchmarks/README.md#scoring-with-cpu-offload)
-now runs each block on all 120 articles before loading the next block.
-It keeps intermediate activations on CPU and computes cross-entropy in
-chunks of 64 tokens.
-
-Both offload implementations reproduced all 736,080 token losses, the
-article sums and the confidence bounds, including both Pythia failures.
-Each used a 4 GiB PyTorch allocator limit on the RTX 5090. The table covers
-the five Factor GPTQ exports. Each time comes from a single scoring run,
-including decompression and excluding checkpoint loading.
-
-| Model | Allocated, resident | Allocated, layerwise | Reserved, layerwise | Resident | Offload per article | Layerwise |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Qwen2.5-7B | 16,189.5 MiB | 1,465.3 MiB | 1,992 MiB | 14.16 s | 215.34 s | 34.39 s |
-| Qwen3-4B-Instruct-2507 | 9,292.9 MiB | 1,160.9 MiB | 1,320 MiB | 8.84 s | 132.68 s | 34.36 s |
-| Qwen2.5-0.5B | 2,469.6 MiB | 668.2 MiB | 890 MiB | 18.32 s | 39.64 s | 24.60 s |
-| SmolLM2-1.7B | 3,800.3 MiB | 356.0 MiB | 432 MiB | 15.55 s | 72.33 s | 24.98 s |
-| Pythia-160m | 839.2 MiB | 233.3 MiB | 298 MiB | 10.50 s | 22.48 s | 19.09 s |
-
-The 7B process used up to 16.44 GiB of host memory during layerwise
-evaluation. On Qwen3-4B, scoring required more GPU memory than the
-918.6 MiB used during conversion.
-
-## Original Qwen3-4B timings
-
-The [2026-12-19 runs](../results/2026-12-19/qwen3.json.gz) used the
-original driver. Timing starts when LLM Compressor applies the recipe
-and stops before export. Each run starts a fresh process. The two
-methods have separate compiler caches and alternate execution order.
-
-| Method | Cold | Warm 1 | Warm 2 | Warm 3 | Warm median |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Dense GPTQ | 35.016 s | 34.751 s | 33.588 s | 26.023 s | 33.588 s |
-| Factor GPTQ | 30.691 s | 30.017 s | 29.793 s | 28.451 s | 29.793 s |
-
-Factor GPTQ was faster in two of three warm runs, with an 11.3% lower
-median. We did not control GPU clocks or background activity.
-The other three models in the original study ran once per method, cold.
-
 ## Writeback optimization
 
 Four [additional Qwen3-4B conversions](../results/2026-12-19/controls.json)
@@ -708,44 +706,6 @@ for dense GPTQ and 1,654.8 MiB for Factor GPTQ. The allocator reserved
 6,574 and 3,692 MiB, respectively. Each method ran once and matched
 its original export.
 See the [patch instructions](../integrations/llmcompressor/README.md#optional-writeback-patch).
-
-## Reproducibility checks
-
-The original four models reproduced the earlier Windows runs for
-each method. The Qwen2.5-7B runs use the same protocol with the wider
-projection cutoff. No conversion in the table fell back to round-to-nearest.
-
-| Experiment | Calibration forwards | Propagation forwards | Scoring forwards | Tokens scored |
-| --- | ---: | ---: | ---: | ---: |
-| Original benchmark, 14 conversions and 8 reloads | 13,504 | 13,504 | 960 | 588,864 |
-| Four additional writeback checks | 4,736 | 4,736 | 0 | 0 |
-| GPU-resident repeat, 14 conversions and 8 reloads | 13,504 | 13,504 | 960 | 588,864 |
-| CPU offload, 14 conversions and 8 reloads | 13,952 | 13,952 | 960 | 588,864 |
-| Two writeback checks with CPU offload | 2,432 | 2,432 | 0 | 0 |
-| Qwen2.5-7B on GPU, 8 conversions and 2 reloads | 7,424 | 7,424 | 240 | 147,216 |
-| Qwen2.5-7B with CPU offload, 8 conversions and 2 reloads | 7,680 | 7,680 | 240 | 147,216 |
-| Two Qwen2.5-7B writeback checks with CPU offload | 1,920 | 1,920 | 0 | 0 |
-| Scoring with transfers per article, 10 reloads | 0 | 0 | 1,200 | 736,080 |
-| Layerwise scoring, 10 reloads | 0 | 0 | 32,160 subgraph calls | 736,080 |
-| Windows memory measurements, 7 conversions and 2 reloads | 6,720 | 6,720 | 7,200 subgraph calls | 147,216 |
-| 7B text example, 3 conversions and 1 failed attempt | 2,944 | 2,912 | 0 | 0 |
-
-The table excludes the earlier allocator probes and the 0.5B example below.
-Calibration and propagation count subgraph calls. With CPU offload, the
-separate output head adds 32 calls of each kind per conversion.
-Scoring counts full model calls except for layerwise scoring, which
-executes one subgraph per article at a time. No run used backpropagation
-or Hessian-vector products.
-
-Separately, we ran [compress.py](../examples/compress.py) on Qwen2.5-0.5B
-with four synthetic calibration lines. Both placements produced identical
-tensors, configuration, recipe and tokenizer files. Reloading the offloaded
-export produced finite logits in one forward pass.
-
-With the factor patch alone and with both patches, the
-[GPTQ suite](../integrations/llmcompressor/README.md) passed 140 tests
-and skipped 15 Intel XPU tests and one two-GPU NCCL test.
-See the [two-process CPU checks](../integrations/llmcompressor/review.md).
 
 ## Single-layer benchmark
 
@@ -800,6 +760,98 @@ in both cases.
 The synthetic inputs share a 32-dimensional basis, which favors a
 low-rank approximation. Use the full-model tests above to assess
 perplexity and LLM Compressor memory use.
+
+## Original GPU-resident benchmark
+
+Both methods used [LLM Compressor](../integrations/llmcompressor/README.md)
+with W4A16, groups of 128 weights and the default `imatrix_mse` observer.
+With `hessian_rank=128`, the width cutoff selected only the MLP output
+projections. All other targeted layers used dense GPTQ.
+
+| Model and report | Width cutoff | Layers with `rank=128` / total quantized | Dense GPTQ | Factor GPTQ |
+| --- | ---: | ---: | ---: | ---: |
+| [Qwen3-4B-Instruct-2507](../results/2026-12-19/qwen3.json.gz) | 9,728 | 36 / 252 | 9,502.6 MiB | 8,452.5 MiB |
+| [Qwen2.5-0.5B](../results/2026-12-19/qwen25.json.gz) | 4,864 | 24 / 168 | 1,396.1 MiB | 1,105.5 MiB |
+| [SmolLM2-1.7B](../results/2026-12-19/smol.json.gz) | 8,192 | 24 / 168 | 4,519.6 MiB | 3,800.9 MiB |
+| [Pythia-160m](../results/2026-12-19/pythia.json.gz) | 3,072 | 12 / 48 | 511.2 MiB | 386.0 MiB |
+
+For each method we report the maximum of `torch.cuda.max_memory_allocated()`
+across all runs and phases, from loading through export.
+
+## Original Qwen3-4B timings
+
+The [2026-12-19 runs](../results/2026-12-19/qwen3.json.gz) used the
+original driver. Timing starts when LLM Compressor applies the recipe
+and stops before export. Each run starts a fresh process. The two
+methods have separate compiler caches and alternate execution order.
+
+| Method | Cold | Warm 1 | Warm 2 | Warm 3 | Warm median |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Dense GPTQ | 35.016 s | 34.751 s | 33.588 s | 26.023 s | 33.588 s |
+| Factor GPTQ | 30.691 s | 30.017 s | 29.793 s | 28.451 s | 29.793 s |
+
+Factor GPTQ was faster in two of three warm runs, with an 11.3% lower
+median. We did not control GPU clocks or background activity.
+The other three models in the original study ran once per method, cold.
+
+## Reproducibility checks
+
+### Checkpoint loading
+
+Transformers 5.27.1 calls Pythia's output layer `lm_head`. With
+compressed-tensors 0.21.0, an export that targeted all linear layers and
+excluded the output layer by name saved `embed_out` in the ignore list.
+On reload, Transformers expected packed weights for the unquantized head.
+The [benchmark worker](../benchmarks/worker.py) maps that name back to
+`lm_head` in memory when loading older exports.
+
+[compress.py](../examples/compress.py) now lists the linear layers to
+quantize and leaves out the output head by object identity. The exported
+checkpoint loads directly. On an RTX 5090 we reran the CPU-offloaded
+example on four synthetic text lines with the [previous script](https://github.com/The14thMeteor/factor-gptq/blob/060fe20/examples/compress.py)
+and the updated one. All 244 tensors on Pythia-160m and 626 tensors on
+Qwen2.5-0.5B matched their respective earlier exports. On each model
+the two versions produced identical logits for token IDs 0 through 31.
+For the old Pythia export we used the in-memory fix above. The new
+Pythia exports also loaded directly with `--dense` and `--refit-scales`.
+
+### Conversion and scoring calls
+
+The original four models matched the earlier Windows results for
+each method. The Qwen2.5-7B runs use the same protocol with the wider
+projection cutoff. No conversion in the table fell back to round-to-nearest.
+
+| Experiment | Calibration forwards | Propagation forwards | Scoring forwards | Tokens scored |
+| --- | ---: | ---: | ---: | ---: |
+| Original benchmark, 14 conversions and 8 reloads | 13,504 | 13,504 | 960 | 588,864 |
+| Four additional writeback checks | 4,736 | 4,736 | 0 | 0 |
+| GPU-resident repeat, 14 conversions and 8 reloads | 13,504 | 13,504 | 960 | 588,864 |
+| CPU offload, 14 conversions and 8 reloads | 13,952 | 13,952 | 960 | 588,864 |
+| Two writeback checks with CPU offload | 2,432 | 2,432 | 0 | 0 |
+| Qwen2.5-7B on GPU, 8 conversions and 2 reloads | 7,424 | 7,424 | 240 | 147,216 |
+| Qwen2.5-7B with CPU offload, 8 conversions and 2 reloads | 7,680 | 7,680 | 240 | 147,216 |
+| Two Qwen2.5-7B writeback checks with CPU offload | 1,920 | 1,920 | 0 | 0 |
+| Scoring with transfers per article, 10 reloads | 0 | 0 | 1,200 | 736,080 |
+| Layerwise scoring, 10 reloads | 0 | 0 | 32,160 subgraph calls | 736,080 |
+| Windows memory measurements, 7 conversions and 2 reloads | 6,720 | 6,720 | 7,200 subgraph calls | 147,216 |
+| 7B text example, 3 conversions and 1 failed attempt | 2,944 | 2,912 | 0 | 0 |
+
+The table excludes allocator probes and the example runs.
+Calibration and propagation count subgraph calls. With CPU offload, the
+separate output head adds 32 calls of each kind per conversion.
+Scoring counts full model calls except for layerwise scoring, which
+executes one subgraph per article at a time. No run used backpropagation
+or Hessian-vector products.
+
+Separately, we ran [compress.py](../examples/compress.py) on Qwen2.5-0.5B
+with four synthetic calibration lines. Both placements produced identical
+tensors, configuration, recipe and tokenizer files. Reloading the offloaded
+export produced finite logits in one forward pass.
+
+With the factor patch alone and with both patches, the
+[GPTQ suite](../integrations/llmcompressor/README.md) passed 140 tests
+and skipped 15 Intel XPU tests and one two-GPU NCCL test.
+See the [two-process CPU checks](../integrations/llmcompressor/review.md).
 
 ## Earlier GPU benchmarks
 

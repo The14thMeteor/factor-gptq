@@ -24,9 +24,9 @@ weight = q.dequantize(layer.weight.dtype)
 y = torch.nn.functional.linear(x, weight, layer.bias)
 ```
 
-You can also pass an iterable of batches. `quantize` reads it once.
-For bitwise comparisons, keep the batch boundaries fixed. Changing them
-can alter FP32 sums, column order and rounding decisions.
+`quantize` also accepts an iterable of batches and reads it once. For
+bitwise comparisons, keep the batch boundaries fixed. Changing the order
+of FP32 additions can change the column order and the rounded weights.
 
 ## Options
 
@@ -54,18 +54,18 @@ compensation. This occurs for empty or all-zero inputs or when
 q = quantize(layer.weight, x[mask], rank=32, refit_scales=True)
 ```
 
-The [fit](algorithm.md#refitting-group-scales) keeps the INT4 codes
-fixed and adjusts all scales in a row together. It reads the layer's
-existing statistics before releasing them. Dense layers selected by
-width and RTN fallbacks keep their initial scales. Passing both
-`rank=None` and `refit_scales=True` raises `ValueError`.
+The [fit](algorithm.md#refitting-group-scales) adjusts all scales in a
+row together, keeping the INT4 codes fixed. It reuses the layer's
+statistics. For BF16 and FP16 weights, it checks that the improvement
+survives rounding the dequantized weights to the original precision.
 
-For BF16 and FP16 weights, the fit also checks
-the error after rounding the dequantized weights to that dtype.
+The solver skips refitting if it selects dense GPTQ for a narrow layer
+or falls back to RTN. Requesting `rank=None` and `refit_scales=True`
+together raises `ValueError`.
 
-In sequential calibration, later layers see the revised outputs. Their
-codes may change. Check [held-out results](results.md#scale-refitting)
-for the model and task you care about.
+In sequential calibration the updated outputs can change the INT4 codes
+of later layers. In the [Pythia-160m results](results.md#scale-refitting),
+the local reconstruction error fell but model perplexity rose.
 
 ## Saving and loading weights
 
@@ -79,15 +79,17 @@ data = torch.load("weight.pt", weights_only=True, map_location="cpu")
 restored = QuantizedWeight(**data)
 ```
 
-`dequantize()` returns FP32 weights by default. Save the bias separately.
+`dequantize()` allocates the full floating-point weight matrix in FP32
+by default. The bias is stored separately by the caller.
 For sequential calibration and export in `compressed-tensors` format,
 use the [LLM Compressor integration](../integrations/llmcompressor/README.md).
 
 ## INT4 layout
 
-Each row starts with one FP32 scale per group, `max(abs(weight)) / 7` on
-the original group or 1 for all zeros. Divide the corrected weight by the
-scale, round to the nearest integer (ties to even) and clamp to $[-8,7]$.
+The standalone solver stores one FP32 scale per group in `scales`.
+It initializes each scale to `max(abs(weight)) / 7`, or 1 for an all-zero
+group. It divides each corrected weight by its scale, rounds to the nearest
+integer (ties to even) and clamps the result to $[-8,7]$.
 
 `packed` stores two signed four-bit codes per byte in two's complement.
 Column `2j` occupies the low four bits of byte `j` and column `2j + 1`
